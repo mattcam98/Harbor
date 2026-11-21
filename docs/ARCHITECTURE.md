@@ -162,6 +162,14 @@ beside Harbor, Harbor is its host and has to pass them on:
   screen (on an iPhone on iOS 27.2). TVs that are found only by SSDP or
   DIAL still cannot be found; YouTube's TV code links those over the
   internet.
+- Not iCloud (22 November 2026). A CloudKit container needs the iCloud
+  entitlement, which a free Apple ID cannot have, and CloudKit stops the
+  process with a trap when an app without it asks for one: Flighty 3.4.2
+  closed at once, beside Harbor and full screen. `GuestFixes/CloudKitCheck.m`
+  gives a guest no container instead (`defaultContainer`,
+  `containerWithIdentifier:` and the private initialisers return nil), so
+  it runs with iCloud sync off. Flighty then opened, with no crash reports,
+  on an iPhone on iOS 27.2.
 - Not Picture in Picture, which no host can pass on. iOS starts it for the
   app that leaves the screen, which is Harbor, not the guest's process; and
   when the guest starts it itself, SpringBoard will not draw it for an app
