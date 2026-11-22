@@ -3,12 +3,13 @@ import UIKit
 
 /// Reads a guest app's own icon out of its bundle.
 ///
-/// Only from the image files the app names, never through its asset catalog.
+/// From the image files the app names, and only when there are none from
+/// its asset catalog, through CoreUI rather than UIKit (`HarborCatalogIcon`).
 /// `UIImage(named:in:)` looks in the catalog first, and when UIKit cannot
 /// make an image of what it finds there it throws an Objective-C exception,
 /// which Swift cannot catch: Instagram 454's catalog icon did, on iOS 27.2,
 /// and Harbor closed every time the Library drew it (20 November 2026).
-/// An app whose icon is only in its catalog shows the placeholder instead.
+/// Flighty 3.4.2 has its icon only in its catalog.
 enum GuestIcon {
     /// The largest icon the app declares, or `nil` when it declares none
     /// that can be read.
@@ -37,6 +38,10 @@ enum GuestIcon {
             if (image.size.width * image.scale) > (best.map { $0.size.width * $0.scale } ?? 0) {
                 best = image
             }
+        }
+        if best == nil, !names.isEmpty {
+            best = HarborCatalogIcon.iconInCatalog(
+                at: url.appendingPathComponent("Assets.car"), named: names.reversed())
         }
         return best
     }

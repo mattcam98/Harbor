@@ -120,10 +120,16 @@ which iOS keeps for itself. Within those limits:
   downloading) to finish. Only signing it, when its signature needs
   renewing, takes Harbor's activity lock.
 - A guest's icon is read from the image files its Info.plist names, never
-  through its asset catalog (`GuestIcon`): UIKit throws an Objective-C
+  through UIKit's catalog lookup (`GuestIcon`): UIKit throws an Objective-C
   exception, which Swift cannot catch, when it cannot draw a catalog
   icon, and Instagram 454's took Harbor down at every launch (20 November
-  2026). An icon only in the catalog shows as the placeholder.
+  2026). An app icon in a catalog is a set of sizes or, since iOS 26, a
+  stack of layers, and a lookup by name as an image finds an entry with no
+  picture. When there are no files, CoreUI's own icon lookup renders it,
+  given the device type and size (`HarborCatalogIcon`), with each step
+  checked and exceptions caught: Flighty 3.4.2's icon is only in its
+  catalog, and shows (22 November 2026; checked first in the simulator
+  against Flighty's and Instagram's catalogs, both 1024 pixels).
 - Touching and holding Harbor's icon offers the three guests opened most
   recently and Show Harbor (`QuickActions`). Each item is the same link a
   guest's icon opens.
