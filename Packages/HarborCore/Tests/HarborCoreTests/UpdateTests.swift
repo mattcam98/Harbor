@@ -172,6 +172,33 @@ import Testing
     }
 }
 
+extension UpdateFinderTests {
+    static let other = ContentDigest(hex: String(repeating: "cd", count: 32))!
+
+    @Test func noticesWhenTheSourceReplacesTheInstalledVersionsFile() throws {
+        let swapped = Self.source(versions: [Self.version("1.1"), Self.version("1.0", sha256: Self.other)])
+        let origin = Self.origin(swapped)
+
+        let changes = UpdateFinder.changedFiles(for: [Self.guest()], origins: [Self.guest().bundleIdentifier: origin], sources: [swapped])
+        #expect(changes.map(\.version) == ["1.0"])
+        #expect(try #require(find(origin: origin, in: [swapped])).sourceChangedInstalledFile)
+
+        // A checksum taken away counts too.
+        let stripped = Self.source(versions: [Self.version("1.0", sha256: nil)])
+        #expect(UpdateFinder.changedFiles(for: [Self.guest()], origins: [Self.guest().bundleIdentifier: origin], sources: [stripped]).count == 1)
+    }
+
+    @Test func theSameFileOrNoRecordedDigestIsNoChange() throws {
+        let same = Self.source(versions: [Self.version("1.1"), Self.version("1.0")])
+        #expect(UpdateFinder.changedFiles(for: [Self.guest()], origins: [Self.guest().bundleIdentifier: Self.origin(same)], sources: [same]).isEmpty)
+        #expect(try #require(find(origin: Self.origin(same), in: [same])).sourceChangedInstalledFile == false)
+
+        let neverHad = Self.origin(same, sha256: nil)
+        let other = Self.source(versions: [Self.version("1.0", sha256: Self.other)])
+        #expect(UpdateFinder.changedFiles(for: [Self.guest()], origins: [Self.guest().bundleIdentifier: neverHad], sources: [other]).isEmpty)
+    }
+}
+
 @Suite struct AppOriginListTests {
     @Test func recordsAndForgets() throws {
         let file = FileManager.default.temporaryDirectory

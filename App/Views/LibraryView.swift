@@ -261,6 +261,23 @@ struct LibraryView: View {
 
     @ViewBuilder
     private var updatesSection: some View {
+        if !model.changedFiles.isEmpty {
+            Section {
+                ForEach(model.changedFiles) { change in
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(change.guest.name) \(change.version) was changed")
+                                .font(.body.weight(.medium))
+                            Text("\(change.source.name) now offers a different file for the version you have. It may have been rebuilt, or the source may have been tampered with. Your copy is unchanged.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "exclamationmark.shield.fill").foregroundStyle(.orange)
+                    }
+                }
+            }
+        }
         if !model.updates.isEmpty {
             Section {
                 ForEach(model.updates) { update in
@@ -410,7 +427,11 @@ private struct UpdateRow: View {
                 Text(caption)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                if !update.isVerifiable {
+                if update.sourceChangedInstalledFile {
+                    Label("Source changed the version you have", systemImage: "exclamationmark.shield.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                } else if !update.isVerifiable {
                     Label("No checksum", systemImage: "exclamationmark.shield")
                         .font(.footnote)
                         .foregroundStyle(update.losesChecksum ? Color.orange : Color.secondary)
@@ -470,6 +491,11 @@ enum UpdatePrompt {
         }
         if !unverified.isEmpty {
             sentences.append("The source doesn't publish a checksum for \(names(unverified, of: chosen)), so Harbor can't confirm the download is genuine.")
+        }
+
+        let swapped = chosen.filter(\.sourceChangedInstalledFile).map(\.guest.name)
+        if !swapped.isEmpty {
+            sentences.append("The source has also replaced the file for the version of \(names(swapped, of: chosen)) you have since you added it. It may have been rebuilt, or the source may have been tampered with.")
         }
 
         let inferred = chosen.filter { $0.match == .onlySourceListingIt }

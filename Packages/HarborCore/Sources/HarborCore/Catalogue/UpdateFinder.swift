@@ -20,6 +20,9 @@ public struct AppUpdate: Equatable, Sendable, Identifiable {
     /// The copy in Harbor was checked against a digest and this one has
     /// none, so the update is less assured than what it replaces.
     public var losesChecksum: Bool
+    /// The source now lists the installed version with a different digest
+    /// from the one it was checked against: the file was replaced since.
+    public var sourceChangedInstalledFile: Bool
 
     public var id: String { guest.folderName }
     public var isVerifiable: Bool { version.sha256 != nil }
@@ -30,7 +33,8 @@ public struct AppUpdate: Equatable, Sendable, Identifiable {
         listing: SourceCatalogue.App,
         version: SourceCatalogue.Version,
         match: Match,
-        losesChecksum: Bool
+        losesChecksum: Bool,
+        sourceChangedInstalledFile: Bool = false
     ) {
         self.guest = guest
         self.source = source
@@ -38,6 +42,7 @@ public struct AppUpdate: Equatable, Sendable, Identifiable {
         self.version = version
         self.match = match
         self.losesChecksum = losesChecksum
+        self.sourceChangedInstalledFile = sourceChangedInstalledFile
     }
 
     /// What to record once this update is in place.
@@ -113,8 +118,40 @@ public enum UpdateFinder {
             listing: listing,
             version: offer,
             match: match,
-            losesChecksum: origin?.sha256 != nil && offer.sha256 == nil
+            losesChecksum: origin?.sha256 != nil && offer.sha256 == nil,
+            sourceChangedInstalledFile: match == .recorded && origin.map { changed($0, in: listing) } == true
         )
+    }
+
+    /// Apps whose source now lists the very version that is installed with
+    /// a different digest, or none, from the one it was checked against.
+    ///
+    /// Trust on first use, as for the anisette library: the first digest
+    /// seen is the one held to. A source may have rebuilt the file for a
+    /// good reason, but nothing says so, and Harbor says what it sees.
+    public static func changedFiles(
+        for guests: [GuestApp],
+        origins: [String: AppOrigin],
+        sources: [ReadSource]
+    ) -> [ChangedFile] {
+        guests.compactMap { guest in
+            guard let origin = origins[guest.bundleIdentifier], origin.sha256 != nil,
+                  let (read, listing, match) = listing(for: guest, origin: origin, sources: sources),
+                  match == .recorded, changed(origin, in: listing)
+            else {
+                return nil
+            }
+            return ChangedFile(guest: guest, source: read.source, version: origin.version)
+        }
+    }
+
+    private static func changed(_ origin: AppOrigin, in listing: SourceCatalogue.App) -> Bool {
+        guard let recorded = origin.sha256,
+              let listed = listing.versions.first(where: { $0.version == origin.version })
+        else {
+            return false
+        }
+        return listed.sha256 != recorded
     }
 
     private static func listing(
@@ -167,5 +204,20 @@ public enum UpdateFinder {
             return false
         }
         return current > offered
+    }
+}
+
+/// An installed version whose file the source has replaced since.
+public struct ChangedFile: Equatable, Sendable, Identifiable {
+    public var guest: GuestApp
+    public var source: SavedSource
+    public var version: String
+
+    public var id: String { guest.folderName }
+
+    public init(guest: GuestApp, source: SavedSource, version: String) {
+        self.guest = guest
+        self.source = source
+        self.version = version
     }
 }

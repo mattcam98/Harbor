@@ -1,4 +1,5 @@
 import Foundation
+import HarborCore
 @preconcurrency import UserNotifications
 
 /// Notifications ahead of the day this copy of Harbor stops opening.
@@ -7,10 +8,19 @@ import Foundation
 /// will not launch at all, and neither will anything inside it, so a warning
 /// has to come from iOS and not from Harbor.
 enum ExpiryReminder {
-    private static let leads: [(identifier: String, before: TimeInterval, body: String)] = [
-        ("harbor.expiry.day", 24 * 3600, "Harbor expires tomorrow. Open it and tap Renew."),
-        ("harbor.expiry.hours", 3 * 3600, "Harbor expires in 3 hours. Open it and tap Renew."),
-    ]
+    /// When to remind, from the refresh policy: 48, 24 and 2 hours before.
+    private static let leads: [(identifier: String, before: TimeInterval, body: String)] =
+        RefreshPolicy.standard.reminderOffsets.map { before in
+            let hours = Int(before / 3600)
+            let when = switch hours {
+            case 48: "in 2 days"
+            case 24: "tomorrow"
+            default: hours == 1 ? "in 1 hour" : "in \(hours) hours"
+            }
+            return ("harbor.expiry.\(hours)h", before, "Harbor expires \(when). Open it and tap Renew.")
+        }
+    /// Reminders scheduled by earlier versions, under other names.
+    private static let earlierIdentifiers = ["harbor.expiry.day", "harbor.expiry.hours"]
 
     /// Replaces any earlier reminders with ones for this date. Returns
     /// `false` when the user has not allowed notifications.
@@ -41,7 +51,7 @@ enum ExpiryReminder {
 
     static func cancel() {
         UNUserNotificationCenter.current()
-            .removePendingNotificationRequests(withIdentifiers: leads.map(\.identifier))
+            .removePendingNotificationRequests(withIdentifiers: leads.map(\.identifier) + earlierIdentifiers)
     }
 }
 

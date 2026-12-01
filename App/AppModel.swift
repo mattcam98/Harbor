@@ -129,7 +129,17 @@ final class AppModel {
         case signatureRejected(reason: String)
     }
     /// A short description of the work in progress, or `nil` when idle.
-    private(set) var activity: String?
+    /// Work is noted in the journal while it runs, so work cut short by
+    /// the process ending is reported at the next start.
+    private(set) var activity: String? {
+        didSet {
+            if oldValue == nil, let activity {
+                try? services.journal.begin(activity)
+            } else if activity == nil, oldValue != nil {
+                services.journal.end()
+            }
+        }
+    }
     var problem: Problem?
     private(set) var codeRequest: CodeRequest?
     private(set) var revocationRequest: RevocationRequest?
@@ -191,6 +201,8 @@ final class AppModel {
     }
 
     private func load() async {
+        // Before anything starts work of its own and notes it.
+        let interrupted = services.journal.takeInterrupted()
         sweepLeftovers()
         await perform("Loading") {
             self.appleID = try self.services.account.storedAppleID()
@@ -206,6 +218,9 @@ final class AppModel {
             self.signingIdentity = try self.services.identities.load().map { IdentitySummary($0.certificate) }
             EngineBridge.setGuestsAreSigned(self.hasSigningIdentity)
         }
+        if problem == nil, let interrupted {
+            problem = Self.describe(interrupted: interrupted)
+        }
         // A guest that failed to start leaves its reason behind for us.
         if problem == nil, let reason = EngineBridge.takeLastError() {
             problem = Problem(title: "The app didn't open", detail: reason)
@@ -218,6 +233,7 @@ final class AppModel {
         }
 
         hasLoaded = true
+        BackgroundWork.schedule(for: self)
         if let link = pendingLink {
             pendingLink = nil
             await open(link)
@@ -279,6 +295,7 @@ final class AppModel {
         } catch {
             problem = Problem(error)
         }
+        BackgroundWork.schedule(for: self)
         await checkForUpdatesIfDue()
     }
 
@@ -799,6 +816,8 @@ final class AppModel {
     private(set) var origins: [String: AppOrigin] = [:]
     /// Newer versions offered by the sources the apps came from.
     private(set) var updates: [AppUpdate] = []
+    /// Apps whose source has replaced the file of the version installed.
+    private(set) var changedFiles: [ChangedFile] = []
     private(set) var isCheckingForUpdates = false
     private(set) var lastUpdateCheck: Date?
     /// Sources that couldn't be read at the last check, by name. Apps from
@@ -809,7 +828,10 @@ final class AppModel {
     /// front. Looking reads the sources, as browsing them does; it never
     /// installs anything.
     var checksForUpdates = UserDefaults.standard.object(forKey: AppModel.checksForUpdatesKey) as? Bool ?? true {
-        didSet { UserDefaults.standard.set(checksForUpdates, forKey: Self.checksForUpdatesKey) }
+        didSet {
+            UserDefaults.standard.set(checksForUpdates, forKey: Self.checksForUpdatesKey)
+            BackgroundWork.schedule(for: self)
+        }
     }
     private static let checksForUpdatesKey = "HarborChecksForUpdates"
     /// How long a check stays fresh before coming to the front looks again.
@@ -825,6 +847,27 @@ final class AppModel {
         return sources.first { $0.id == origin.sourceID }
     }
 
+    /// A check iOS gave Harbor time for. Posts a notification for updates
+    /// that haven't been mentioned before; installs nothing.
+    func checkForUpdatesInBackground() async {
+        guard checksForUpdates else { return }
+        await checkForUpdates()
+        let mentioned = Set(UserDefaults.standard.stringArray(forKey: Self.mentionedUpdatesKey) ?? [])
+        let new = updates.filter { !mentioned.contains(Self.mentionKey($0)) }
+        guard !new.isEmpty else { return }
+        UserDefaults.standard.set(
+            Array(mentioned.union(new.map(Self.mentionKey))).suffix(200), forKey: Self.mentionedUpdatesKey)
+        let names = new.map(\.guest.name).formatted(.list(type: .and))
+        Notices.post(
+            title: new.count == 1 ? "Update Available" : "Updates Available",
+            body: "\(names) \(new.count == 1 ? "has" : "have") a newer version. Open Harbor to update.",
+            identifier: "harbor.updates")
+    }
+    private static let mentionedUpdatesKey = "HarborMentionedUpdates"
+    private static func mentionKey(_ update: AppUpdate) -> String {
+        "\(update.guest.bundleIdentifier)@\(update.version.version)"
+    }
+
     func checkForUpdatesIfDue() async {
         guard checksForUpdates, hasLoaded else { return }
         if let lastUpdateCheck, Date().timeIntervalSince(lastUpdateCheck) < Self.updateCheckInterval { return }
@@ -837,6 +880,7 @@ final class AppModel {
         guard hasLoaded, !isCheckingForUpdates else { return }
         guard !guests.isEmpty, !sources.isEmpty else {
             updates = []
+            changedFiles = []
             unreadSources = []
             lastUpdateCheck = Date()
             return
@@ -874,6 +918,7 @@ final class AppModel {
             everySourceRead: unread.isEmpty,
             systemVersion: UIDevice.current.systemVersion
         ).sorted { $0.guest.name.localizedStandardCompare($1.guest.name) == .orderedAscending }
+        changedFiles = UpdateFinder.changedFiles(for: guests, origins: origins, sources: read)
         unreadSources = unread.sorted()
         lastUpdateCheck = Date()
     }
@@ -926,6 +971,7 @@ final class AppModel {
     private func recordOrigin(_ origin: AppOrigin?, of guest: GuestApp) throws {
         origins = try services.origins.set(origin, for: guest.bundleIdentifier)
         updates.removeAll { $0.guest.folderName == guest.folderName }
+        changedFiles.removeAll { $0.guest.folderName == guest.folderName }
     }
 
     // MARK: Storage
@@ -1210,6 +1256,7 @@ final class AppModel {
         switch outcome {
         case .success(let summary):
             renewalNote = summary.message
+            BackgroundWork.schedule(for: self)
             if recorded { recordAutomatic(failure: nil) }
             if notifiesAfterRenewal, !summary.renewed.isEmpty {
                 Notices.post(title: "Harbor Renewed", body: summary.message)
@@ -1289,6 +1336,9 @@ final class AppModel {
         case let error as URLError:
             return [.timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,
                     .cannotFindHost, .dnsLookupFailed].contains(error.code)
+        case ServerAnisette.Failure.allServersFailed(let failures):
+            // The network, not the servers' answers: worth trying again.
+            return failures.allSatisfy(\.isPassing)
         default:
             return false
         }
@@ -1374,6 +1424,20 @@ final class AppModel {
     }
 
     /// What the refresh planner says about the installed apps right now.
+    /// When the next renewal is due: two days before the earliest expiry
+    /// of Harbor or an app it installed. `nil` when nothing is signed.
+    var nextRenewalDate: Date? {
+        let expiries = apps.map(\.expiry) + [harborExpiry].compactMap { $0 }
+        return expiries.min().map { $0.addingTimeInterval(-RefreshPolicy.standard.leadTime) }
+    }
+
+    /// A renewal iOS gave Harbor time for in the background. Quiet when it
+    /// fails, and not counted as the automation's run.
+    func renewInBackground(now: Date = Date()) async {
+        guard let due = nextRenewalDate, due <= now else { return }
+        _ = await renewAutomatically(recorded: false, now: now)
+    }
+
     func plan(now: Date = Date()) -> RefreshPlan {
         RefreshPlanner().plan(apps: apps.map(\.signedApp), now: now)
     }
@@ -1412,6 +1476,19 @@ final class AppModel {
         } catch {
             problem = Problem(error)
         }
+    }
+
+    static func describe(interrupted entry: WorkJournal.Entry) -> Problem {
+        let what = entry.description.components(separatedBy: " · ").first ?? entry.description
+        let detail = switch entry.kind {
+        case .renewal:
+            "Harbor was closed before it finished. Tap Renew to finish; nothing was lost."
+        case .appChange:
+            "Harbor was closed before it finished. The app is as it was, or the new version, which Harbor signs when you open it. Try again if it isn't the version you wanted."
+        case .other:
+            "Harbor was closed before it finished. Try it again."
+        }
+        return Problem(title: "\(what) didn't finish", detail: detail)
     }
 
     private static func describe(_ step: InstallPipeline.Step) -> String {

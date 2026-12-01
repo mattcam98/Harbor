@@ -173,6 +173,18 @@ case "$home" in
   *) echo "note    NSHomeDirectory() is still Harbor's container on the simulator" ;;
 esac
 
+# Harbor's own secrets must not be visible to the guest. The guest asks
+# for their attributes only. On a fresh simulator Harbor may hold none, so
+# "not visible" proves little here; on a signed-in iPhone it does
+# (docs/TESTING.md, section 2).
+visible=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("harborSecretsVisible", "missing"))' "$report")
+case "$visible" in
+  0) echo "ok      the guest can't see Harbor's secrets" ;;
+  -1) echo "note    the guest's keychain query was refused" ;;
+  missing) echo "note    the guest didn't report on Harbor's secrets (rebuild it)" ;;
+  *) echo "WRONG   the guest can see $visible of Harbor's secrets"; failures=$((failures + 1)) ;;
+esac
+
 xcrun simctl terminate "$simulator" "$bundle_id" 2>/dev/null || true
 
 # --- The second guest: added, then started.

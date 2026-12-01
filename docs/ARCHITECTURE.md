@@ -203,6 +203,28 @@ seconds and becomes the guest before any interface loads. That needs two
 more extensions (more App IDs on a free account) and runs the guest in the
 main process, against D4, so Harbor does not copy it.
 
+**D4a. Apps run in Harbor's own process by default (decided 1 December
+2026).** As LiveContainer and SideStore do, an app opens full screen as
+Harbor's process: it is the only way it gets Picture in Picture, a card of
+its own in the app switcher and an app's background behaviour. This gives
+up D4's boundary for the default case. Such an app has Harbor's
+entitlements, including the keychain group with the Apple ID session, the
+signing key and the pairing record (which can install apps on the iPhone
+and reach its services). The engine's keychain hooks move a well-behaved
+app's keychain use into a group of its own; an app that calls past them is
+not stopped. So:
+
+- Adding or updating an app is a trust decision, and the confirmation says
+  so ("Apps in Harbor run with Harbor's access").
+- The password is kept only on request (Remember Password), and no secret
+  is ever written to a file, defaults or the app group.
+- The test guest reports whether it can see Harbor's secrets, by their
+  attributes only (`scripts/fixtures/guest/main.m`); `guest-smoke-test.sh`
+  fails if it can, and `docs/TESTING.md` section 2 checks it on an iPhone
+  that is signed in. Not yet measured on a device.
+- Opening an app beside Harbor (D4) stays available per app, for apps that
+  need neither.
+
 **D4b. App updates come from where the app came from (1 December 2026).**
 Adding an app from a source records the source and listing
 (`AppOriginList`, `origins.json`); `UpdateFinder` in `HarborCore` decides
@@ -256,7 +278,12 @@ guest. D4 is the boundary for credentials. Only install apps you trust.
 ## 5. Automation that does not rely on tricks
 
 - `BGAppRefreshTask` and `BGProcessingTask` request a run from 48 hours before
-  the earliest expiry. iOS may or may not grant it.
+  the earliest expiry. iOS may or may not grant it. Built 1 December 2026
+  (`App/BackgroundWork.swift`): `harbor.renew` renews what is due, quietly,
+  without counting as the automation's run; `harbor.check` looks for app
+  updates every six hours or so and notifies once per new version. The
+  identifiers are fixed, because Harbor Setup changes the bundle
+  identifier when it signs. Not yet seen to run on a device.
 - A Shortcuts time-of-day automation that runs Harbor's own Renew Harbor
   action (`App/Intents/RenewHarborIntent.swift`) in the background. This is
   the reliable path; Settings › Automatic Renewal walks through it
@@ -280,12 +307,20 @@ guest. D4 is the boundary for credentials. Only install apps you trust.
   minutes, playing; closing Picture in Picture ended it within 30 seconds;
   and Renew Harbor then ran. A run while something plays still fails, and
   the next night's run catches up.
-- Local notifications at 48 h, 24 h and 2 h before expiry, scheduled at signing
-  time so they fire even if Harbor never runs again.
-- A widget showing the next expiry.
-- Recovery: every operation is a resumable, journaled step. A failed refresh
-  states the cause (VPN off, pairing rejected, Apple session expired, App ID
-  limit) and the single action that fixes it.
+- Local notifications at 48 h, 24 h and 2 h before expiry
+  (`RefreshPolicy.standard`), scheduled at signing time so they fire even
+  if Harbor never runs again.
+- A widget showing the next expiry. Not built: a widget is an extension,
+  which needs an App ID of its own, and a free Apple ID gets ten a week and
+  Harbor already uses two.
+- Recovery: a failed refresh states the cause (VPN off, pairing rejected,
+  Apple session expired, App ID limit, which sign-in helper failed) and the
+  single action that fixes it. Work in progress is noted in a journal
+  (`WorkJournal`, from `AppModel.activity`); work cut short by the process
+  ending is reported at the next start with what finishes it. Steps are
+  made safe to repeat rather than resumed: replacing an app is one swap
+  (`GuestLibrary.install`), an unsigned app is signed when opened, and
+  renewing again finishes a renewal.
 
 ## 6. Modules
 
@@ -375,6 +410,9 @@ Vendor/              pinned upstream engines
     deletes the profile Apple already issued and asks again, because Apple
     otherwise returns the same profile with the same end date. Triggered by
     the Renew button or a daily Shortcuts automation (section 5).
+  - When every server fails, each is named with what went wrong there
+    (`ServerAnisette.Failure.allServersFailed`), and network failures are
+    retried like other passing problems.
   - Not handled yet: Apple can answer the first sign-in step with status
     434 and ask for the anisette to be resynced (`X-Apple-I-MD-DATA`).
     isideload 0.4.5 answers it through the server's `/v3/get_headers` with

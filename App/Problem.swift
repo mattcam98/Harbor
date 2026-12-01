@@ -100,6 +100,13 @@ struct Problem: Identifiable, Equatable {
             self.init(title: "Unsafe file", detail: "Harbor didn't unpack this file. (\(policy))")
         case GuestLibraryError.unsupportedArchitecture:
             self.init(title: "Can't run this app", detail: "It isn't built for iPhone.")
+        case ServerAnisette.Failure.allServersFailed(let failures):
+            let each = failures.map { "\($0.host) \($0.reason)" }.formatted(.list(type: .and))
+            self.init(
+                title: "Couldn't reach Apple's sign-in helpers",
+                detail: "Harbor signs in through servers that stand in for a Mac, and none worked: \(each). Check the internet connection and try again later. Your Apple ID is fine.")
+        case ServerAnisette.Failure.noServers:
+            self.init(title: "No sign-in helpers", detail: "Harbor has no servers to sign in through. Update Harbor.")
         case GuestLibraryError.differentApp(let expected, let found):
             self.init(
                 title: "Update rejected",

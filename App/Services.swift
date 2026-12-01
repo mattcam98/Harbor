@@ -26,6 +26,8 @@ struct Services: Sendable {
     let sources: SourceList
     /// Which source each app in Harbor came from, for updates.
     let origins: AppOriginList
+    /// The work in progress, so work cut short can be reported.
+    let journal: WorkJournal
     let downloader: ArtifactDownloader
     /// Measures the space Harbor and its apps take.
     let storage: StorageInventory
@@ -81,6 +83,7 @@ struct Services: Sendable {
             identityInbox: IdentityInbox(directory: support),
             sources: SourceList(fileURL: support.appendingPathComponent("sources.json")),
             origins: AppOriginList(fileURL: support.appendingPathComponent("origins.json")),
+            journal: WorkJournal(fileURL: support.appendingPathComponent("work-in-progress.json")),
             downloader: ArtifactDownloader(),
             storage: StorageInventory(
                 home: documents.deletingLastPathComponent(),

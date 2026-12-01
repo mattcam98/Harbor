@@ -97,6 +97,27 @@ public struct ServerAnisette: AnisetteProviding {
 
     public enum Failure: Error, Equatable, Sendable {
         case noServers
+        /// Every server failed. Each is named with what went wrong there,
+        /// in the order they were tried, so the cause can be said.
+        case allServersFailed([ServerFailure])
+    }
+
+    public struct ServerFailure: Equatable, Sendable {
+        public var host: String
+        public var reason: String
+
+        public init(host: String, reason: String) {
+            self.host = host
+            self.reason = reason
+        }
+        /// A network problem, which passes by itself, rather than an answer.
+        public var isPassing: Bool {
+            [Self.timedOut, Self.unreachable, Self.offline].contains(reason)
+        }
+
+        static let timedOut = "didn't answer in time"
+        static let unreachable = "couldn't be reached"
+        static let offline = "no internet connection"
     }
 
     struct State: Codable, Equatable {
@@ -125,7 +146,8 @@ public struct ServerAnisette: AnisetteProviding {
 
     public func anisetteData() async throws -> AnisetteData {
         let stored = try loadState()
-        var lastError: any Error = Failure.noServers
+        guard !servers.isEmpty else { throw Failure.noServers }
+        var failures: [ServerFailure] = []
 
         for server in ordered(holding: stored?.server) {
             let state = stored.flatMap { $0.server == server ? $0 : nil } ?? State(server: server, identifier: UUID())
@@ -137,13 +159,30 @@ public struct ServerAnisette: AnisetteProviding {
                 do {
                     return try await generate(State(server: server, identifier: UUID()))
                 } catch {
-                    lastError = error
+                    failures.append(Self.failure(at: server, error))
                 }
             } catch {
-                lastError = error
+                failures.append(Self.failure(at: server, error))
             }
         }
-        throw lastError
+        throw Failure.allServersFailed(failures)
+    }
+
+    static func failure(at server: URL, _ error: any Error) -> ServerFailure {
+        let reason: String
+        switch error {
+        case let url as URLError where url.code == .timedOut:
+            reason = ServerFailure.timedOut
+        case let url as URLError where [.cannotFindHost, .cannotConnectToHost, .dnsLookupFailed].contains(url.code):
+            reason = ServerFailure.unreachable
+        case let url as URLError where url.code == .notConnectedToInternet:
+            reason = ServerFailure.offline
+        case let url as URLError where url.code == .badServerResponse:
+            reason = "answered with an error"
+        default:
+            reason = isUnprovisioned(error) ? "no longer knows this iPhone's machine" : "failed"
+        }
+        return ServerFailure(host: server.host ?? server.absoluteString, reason: reason)
     }
 
     private func generate(_ state: State) async throws -> AnisetteData {

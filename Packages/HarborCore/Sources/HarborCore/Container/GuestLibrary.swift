@@ -212,9 +212,12 @@ public struct GuestLibrary: Sendable {
 
         try fileManager.createDirectory(at: applications, withIntermediateDirectories: true)
         if fileManager.fileExists(atPath: destination.path) {
-            try fileManager.removeItem(at: destination)
+            // Swapped in one step: if Harbor is stopped part way through an
+            // update, the old copy is still there, never neither.
+            _ = try fileManager.replaceItemAt(destination, withItemAt: source)
+        } else {
+            try fileManager.moveItem(at: source, to: destination)
         }
-        try fileManager.moveItem(at: source, to: destination)
 
         return GuestApp(
             folderName: folderName,

@@ -197,7 +197,10 @@ targets:
         # without it iOS refuses Picture in Picture and stops playback when
         # the guest leaves the screen. Harbor itself plays nothing, so this
         # keeps nothing alive on its own.
-        UIBackgroundModes: [audio]
+        # fetch and processing: renewing and looking for updates when iOS
+        # gives Harbor time (App/BackgroundWork.swift).
+        UIBackgroundModes: [audio, fetch, processing]
+        BGTaskSchedulerPermittedIdentifiers: [harbor.renew, harbor.check]
         # A guest is drawn inside Harbor's window, so it can only turn as far
         # as Harbor does. Harbor narrows this to what the guest on screen
         # supports (App/GuestOrientation.swift).

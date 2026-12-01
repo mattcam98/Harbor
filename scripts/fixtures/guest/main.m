@@ -8,6 +8,33 @@
 // delegate owns the window. Most apps that are not recent are like that.
 
 @import UIKit;
+@import Security;
+
+// Whether this process can see Harbor's own secrets, which a guest must
+// not. Asks for the items' attributes only, never their contents, and
+// returns how many it found, or -1 when the keychain refused to answer.
+static NSInteger HarborSecretsVisible(OSStatus *statusOut) {
+    CFTypeRef result = NULL;
+    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)@{
+        (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+        (__bridge id)kSecAttrService: @"harbor.secrets",
+        (__bridge id)kSecMatchLimit: (__bridge id)kSecMatchLimitAll,
+        (__bridge id)kSecReturnAttributes: @YES,
+    }, &result);
+    if (statusOut) *statusOut = status;
+    if (status == errSecItemNotFound) return 0;
+    if (status != errSecSuccess) return -1;
+    NSInteger count = [(__bridge_transfer NSArray *)result count];
+    return count;
+}
+
+static NSString *KeychainLine(void) {
+    OSStatus status = 0;
+    NSInteger visible = HarborSecretsVisible(&status);
+    if (visible > 0) return [NSString stringWithFormat:@"Harbor's secrets: VISIBLE (%ld)", (long)visible];
+    if (visible == 0) return @"Harbor's secrets: not visible";
+    return [NSString stringWithFormat:@"Harbor's secrets: keychain error %d", (int)status];
+}
 
 #ifndef LEGACY_LIFECYCLE
 #define LEGACY_LIFECYCLE 0
@@ -18,7 +45,7 @@ static UIViewController *MakeRootController(void) {
     controller.view.backgroundColor = LEGACY_LIFECYCLE ? UIColor.systemIndigoColor : UIColor.systemTealColor;
 
     UILabel *label = [UILabel new];
-    label.text = [NSString stringWithFormat:@"Hello from the guest\n%@", NSBundle.mainBundle.bundleIdentifier];
+    label.text = [NSString stringWithFormat:@"Hello from the guest\n%@\n\n%@", NSBundle.mainBundle.bundleIdentifier, KeychainLine()];
     label.numberOfLines = 0;
     label.textAlignment = NSTextAlignmentCenter;
     label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle1];
@@ -59,7 +86,11 @@ static UIViewController *MakeRootController(void) {
     // A preference written here should land in the guest's container, not Harbor's.
     [NSUserDefaults.standardUserDefaults setObject:@"written by the guest" forKey:@"GuestPreference"];
 
+    OSStatus keychainStatus = 0;
+    NSInteger secretsVisible = HarborSecretsVisible(&keychainStatus);
     NSDictionary *report = @{
+        @"harborSecretsVisible": @(secretsVisible),
+        @"keychainStatus": @(keychainStatus),
         @"bundleIdentifier": NSBundle.mainBundle.bundleIdentifier ?: @"",
         @"bundlePath": NSBundle.mainBundle.bundlePath ?: @"",
         @"executablePath": NSBundle.mainBundle.executablePath ?: @"",

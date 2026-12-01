@@ -143,12 +143,15 @@ final class FakeAnisetteServers: AnisetteServerClient, @unchecked Sendable {
         #expect(servers.requests.last?.existingBlob == nil)
     }
 
-    @Test func reportsTheLastFailureWhenEveryServerIsDown() async throws {
+    @Test func namesEveryServerThatFailedWhenAllAreDown() async throws {
         defer { cleanUp() }
         servers.takeDown(first)
         servers.takeDown(second)
 
-        await #expect(throws: FakeAnisetteServers.Down.self) {
+        await #expect(throws: ServerAnisette.Failure.allServersFailed([
+            .init(host: "first.example", reason: "failed"),
+            .init(host: "second.example", reason: "failed"),
+        ])) {
             try await anisette().anisetteData()
         }
         #expect(try secrets.read(.serverAnisetteState) == nil)

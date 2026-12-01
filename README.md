@@ -39,8 +39,8 @@ it installed from the phone:
 - **By hand**: tap **Renew** on the Apps tab.
 - **Automatically**: Settings › Automatic Renewal sets up a daily Shortcuts
   automation in about a minute. See [docs/SHORTCUTS.md](docs/SHORTCUTS.md).
-- **Reminders**: optional notifications a day and three hours before Harbor
-  expires.
+- **Reminders**: optional notifications two days, one day and two hours
+  before Harbor expires.
 
 Times are always shown in the iPhone's own time zone. A profile lasts exactly
 seven days, so when the clocks change during that week the expiry time moves

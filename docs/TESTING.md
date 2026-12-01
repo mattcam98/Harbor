@@ -52,6 +52,13 @@ Settings › This iPhone says Connected.
 
 If an app won't open beside Harbor, try Open Full Screen and note the app.
 
+6. Sign in first (section 3), then open the test app full screen. Its
+   screen says whether it can see Harbor's secrets. Expected: "Harbor's
+   secrets: not visible". "VISIBLE" means the engine's keychain hooks are
+   not keeping a well-behaved app away from the Apple ID session, signing
+   key and pairing record: report it. Repeat beside Harbor (touch and hold ›
+   Open Inside Harbor).
+
 ## 3. Sign in, install and renew
 
 1. Settings › Sign In. Expected: a verification code prompt, then your
