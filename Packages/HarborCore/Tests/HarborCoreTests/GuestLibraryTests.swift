@@ -122,6 +122,23 @@ import Testing
         #expect(try library.apps().count == 1)
     }
 
+    @Test func anUpdateMustBeTheSameApp() throws {
+        defer { cleanUp() }
+        let original = try library.install(appBundleAt: stage())
+        let before = try Data(contentsOf: library.bundleURL(of: original).appendingPathComponent("GuestBinary"))
+
+        #expect(throws: GuestLibraryError.differentApp(expected: "com.example.guest", found: "com.example.other")) {
+            try library.install(
+                appBundleAt: stage(bundleIdentifier: "com.example.other"),
+                expectedBundleIdentifier: "com.example.guest")
+        }
+        #expect(try library.apps().map(\.bundleIdentifier) == ["com.example.guest"])
+        #expect(try Data(contentsOf: library.bundleURL(of: original).appendingPathComponent("GuestBinary")) == before)
+
+        let updated = try library.install(appBundleAt: stage(), expectedBundleIdentifier: "com.example.guest")
+        #expect(updated.defaultContainer == original.defaultContainer)
+    }
+
     @Test func givesEachContainerItsOwnKeychainGroupWhileTheyLast() throws {
         defer { cleanUp() }
         var groups: [Int] = []

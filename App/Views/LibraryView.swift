@@ -6,6 +6,8 @@ struct LibraryView: View {
     @Bindable var model: AppModel
     @Environment(Router.self) private var router
     @State private var removing: GuestApp?
+    /// Updates waiting for the user to confirm them.
+    @State private var confirming: [AppUpdate]?
 
     var body: some View {
         List {
@@ -17,6 +19,7 @@ struct LibraryView: View {
             // Apps already open stay reachable during a long download.
             runningSection
             Group {
+                updatesSection
                 guestsSection
                 installedSection
             }
@@ -27,6 +30,19 @@ struct LibraryView: View {
             ToolbarItem(placement: .primaryAction) { addMenu.disabled(model.isBusy) }
         }
         .animation(.default, value: model.guests.map(\.folderName))
+        .animation(.default, value: model.updates.map(\.id))
+        .refreshable { await model.checkForUpdates() }
+        .task { await model.checkForUpdatesIfDue() }
+        .alert(
+            UpdatePrompt.title(confirming ?? []),
+            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+            presenting: confirming
+        ) { chosen in
+            Button(chosen.count == 1 ? "Update" : "Update All") { model.startUpdating(chosen) }
+            Button("Cancel", role: .cancel) {}
+        } message: { chosen in
+            Text(UpdatePrompt.message(chosen))
+        }
         .confirmationDialog(
             "Remove \(removing?.name ?? "app")?",
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -197,6 +213,11 @@ struct LibraryView: View {
                     Button("Add to Home Screen", systemImage: "plus.app") {
                         Task { await model.offerShortcut(for: guest) }
                     }
+                    if let update = model.update(for: guest) {
+                        Button("Update to \(update.version.version)", systemImage: "arrow.down.circle") {
+                            confirming = [update]
+                        }
+                    }
                     Divider()
                     Button("Remove", systemImage: "trash", role: .destructive) {
                         removing = guest
@@ -228,9 +249,47 @@ struct LibraryView: View {
     }
 
     private func caption(for guest: GuestApp) -> String {
-        let version = guest.version.isEmpty ? guest.bundleIdentifier : "Version \(guest.version)"
+        var version = guest.version.isEmpty ? guest.bundleIdentifier : "Version \(guest.version)"
+        if model.update(for: guest) != nil {
+            version += " · Update available"
+        }
         // Full screen is the default, so only the exception is named.
         return model.opensFullScreen(guest) ? version : "Inside Harbor · \(version)"
+    }
+
+    // MARK: Updates
+
+    @ViewBuilder
+    private var updatesSection: some View {
+        if !model.updates.isEmpty {
+            Section {
+                ForEach(model.updates) { update in
+                    UpdateRow(update: update, icon: model.icon(for: update.guest)) {
+                        confirming = [update]
+                    }
+                }
+            } header: {
+                HStack {
+                    Text("Updates")
+                    Spacer()
+                    if model.updates.count > 1 {
+                        Button("Update All") { confirming = model.updates }
+                            .font(.subheadline.weight(.semibold))
+                            .textCase(nil)
+                    }
+                }
+            } footer: {
+                Text(updatesFooter)
+            }
+        }
+    }
+
+    private var updatesFooter: String {
+        var text = "From the sources these apps were added from. Each app keeps its data."
+        if !model.unreadSources.isEmpty {
+            text += " Couldn't reach \(model.unreadSources.formatted(.list(type: .and))), so apps from there aren't checked."
+        }
+        return text
     }
 
     @ViewBuilder
@@ -333,5 +392,96 @@ struct ExpiryRow: View {
             }
             .padding(.vertical, 4)
         }
+    }
+}
+
+/// An app with a newer version waiting, and the button that gets it.
+private struct UpdateRow: View {
+    let update: AppUpdate
+    let icon: UIImage?
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AppIcon(image: icon)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(update.guest.name)
+                    .font(.body.weight(.medium))
+                Text(caption)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                if !update.isVerifiable {
+                    Label("No checksum", systemImage: "exclamationmark.shield")
+                        .font(.footnote)
+                        .foregroundStyle(update.losesChecksum ? Color.orange : Color.secondary)
+                }
+                if let notes = update.version.notes, !notes.isEmpty {
+                    Text(notes)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+            Spacer(minLength: 8)
+            Button("Update", action: action)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .accessibilityLabel("Update \(update.guest.name)")
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var caption: String {
+        var parts: [String] = []
+        let from = update.guest.version.isEmpty ? "" : "\(update.guest.version) → "
+        parts.append(from + update.version.version)
+        if let size = update.version.size {
+            parts.append(size.formatted(.byteCount(style: .file)))
+        }
+        parts.append(update.source.name)
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// What confirming updates says: what changes, and anything that is less
+/// assured than it was.
+enum UpdatePrompt {
+    static func title(_ chosen: [AppUpdate]) -> String {
+        if chosen.count == 1, let update = chosen.first {
+            return "Update \(update.guest.name)?"
+        }
+        return "Update \(chosen.count) Apps?"
+    }
+
+    static func message(_ chosen: [AppUpdate]) -> String {
+        var sentences: [String] = []
+        if chosen.count == 1, let update = chosen.first {
+            let from = update.guest.version.isEmpty ? "" : " from \(update.guest.version)"
+            sentences.append("Version \(update.version.version)\(from), from \(update.source.name). Its data is kept.")
+        } else {
+            sentences.append(chosen.map { "\($0.guest.name) \($0.version.version)" }.joined(separator: "\n"))
+            sentences.append("Each app keeps its data.")
+        }
+
+        let lost = chosen.filter(\.losesChecksum).map(\.guest.name)
+        let unverified = chosen.filter { !$0.isVerifiable && !$0.losesChecksum }.map(\.guest.name)
+        if !lost.isEmpty {
+            sentences.append("\(names(lost, of: chosen)) came with a checksum before, but this version has none, so Harbor can't confirm the download is genuine.")
+        }
+        if !unverified.isEmpty {
+            sentences.append("The source doesn't publish a checksum for \(names(unverified, of: chosen)), so Harbor can't confirm the download is genuine.")
+        }
+
+        let inferred = chosen.filter { $0.match == .onlySourceListingIt }
+        for update in inferred {
+            sentences.append("Harbor doesn't know where \(update.guest.name) came from. \(update.source.name) is the only source you've added that lists it, so the update comes from there.")
+        }
+
+        sentences.append("Apps in Harbor run with Harbor's access. Only update apps you trust.")
+        return sentences.joined(separator: "\n\n")
+    }
+
+    private static func names(_ names: [String], of chosen: [AppUpdate]) -> String {
+        chosen.count == 1 ? "this app" : names.formatted(.list(type: .and))
     }
 }

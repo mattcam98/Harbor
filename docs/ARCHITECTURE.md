@@ -203,6 +203,21 @@ seconds and becomes the guest before any interface loads. That needs two
 more extensions (more App IDs on a free account) and runs the guest in the
 main process, against D4, so Harbor does not copy it.
 
+**D4b. App updates come from where the app came from (1 December 2026).**
+Adding an app from a source records the source and listing
+(`AppOriginList`, `origins.json`); `UpdateFinder` in `HarborCore` decides
+what is an update, and the app only reads sources and installs on the
+user's word. The rules: only the recorded source is asked (with none, a
+source only when it is the single saved one listing the bundle identifier,
+and only when every source was read); only the newest version the system
+can run, and only when `VersionOrder` says it is newer, or, for versions
+that aren't numbers, when the source lists the installed one below it; a
+missing checksum, and one lost since the last copy, is said in the
+confirmation; and `GuestLibrary.install` refuses a download whose bundle
+identifier isn't the app's. Checking runs outside the activity lock, as it
+installs nothing; updating goes through the same download, verify and
+install path as adding, and keeps the app's data.
+
 **D5. Project is generated, not hand-edited.** The Xcode project comes from an
 XcodeGen `project.yml`, so it can be authored on any OS and built in CI.
 

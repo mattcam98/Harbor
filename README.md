@@ -46,6 +46,26 @@ Times are always shown in the iPhone's own time zone. A profile lasts exactly
 seven days, so when the clocks change during that week the expiry time moves
 by an hour on the clock, not in fact.
 
+## Updating apps
+
+Harbor remembers which source each app came from and, when you open it,
+looks there for a newer version (at most every six hours; pull down on the
+Apps tab to look now). Apps with updates are listed under **Updates**: tap
+**Update**, or **Update All**. Nothing is updated until you confirm, and
+each app keeps its data.
+
+- Updates come only from the source an app was added from. An app added
+  from Files gets none. An app added before Harbor remembered sources is
+  matched to a source only when that is the one source you've added that
+  lists it.
+- Only newer versions this iPhone can run are offered, never older ones.
+- The confirmation says when an update has no checksum, and in orange when
+  the copy you have had one and the update doesn't.
+- The download must be the same app (bundle identifier) it updates, or
+  nothing is changed.
+
+Settings › App Updates turns the automatic check off.
+
 ## Picture in Picture
 
 An app opens full screen: Harbor becomes that app each time it opens, from

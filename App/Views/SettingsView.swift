@@ -10,6 +10,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             renewalSection
+            updatesSection
             accountSection
             deviceSection
             certificateSection
@@ -46,6 +47,18 @@ struct SettingsView: View {
             } footer: {
                 Text("A free Apple ID keeps Harbor working for 7 days at a time. Renewing needs LocalDevVPN turned on.")
             }
+        }
+    }
+
+    private var updatesSection: some View {
+        Section {
+            Toggle("Check for Updates", isOn: $model.checksForUpdates)
+            Button("Check Now") { Task { await model.checkForUpdates() } }
+                .disabled(model.isCheckingForUpdates)
+        } header: {
+            Text("App Updates")
+        } footer: {
+            Text("Harbor looks for newer versions of your apps in the sources they came from, when you open it. It never updates an app until you tap Update.")
         }
     }
 

@@ -108,7 +108,7 @@ struct SourceView: View {
                 Section {
                     ForEach(matches) { app in
                         NavigationLink {
-                            SourceAppView(model: model, app: app)
+                            SourceAppView(model: model, app: app, source: source)
                         } label: {
                             SourceAppRow(app: app)
                         }
@@ -211,6 +211,7 @@ struct SourceAppIcon: View {
 struct SourceAppView: View {
     @Bindable var model: AppModel
     let app: SourceCatalogue.App
+    let source: SavedSource
 
     @State private var pending: SourceCatalogue.Version?
 
@@ -260,7 +261,7 @@ struct SourceAppView: View {
             } header: {
                 Text("Versions")
             } footer: {
-                Text("Harbor downloads the app, signs it on this iPhone and adds it to your apps. Keep Harbor open until it's done.")
+                Text("Harbor downloads the app, signs it on this iPhone and adds it to your apps. Keep Harbor open until it's done. Harbor remembers this source, and offers the app's updates from it.")
             }
         }
         .disabled(model.isBusy)
@@ -271,7 +272,7 @@ struct SourceAppView: View {
             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
             presenting: pending
         ) { version in
-            Button("Add") { model.startAdding(version, of: app) }
+            Button("Add") { model.startAdding(version, of: app, from: source) }
             Button("Cancel", role: .cancel) {}
         } message: { version in
             Text(explanation(of: version))

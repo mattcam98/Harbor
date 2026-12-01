@@ -103,9 +103,13 @@ final class AppModel {
 
     /// The sources of apps the user has added.
     private(set) var sources: [SavedSource] = []
-    /// The download in progress, which can be cancelled.
+    /// The download in progress, or the updates being put in place.
     private(set) var download: Task<Void, Never>?
-    var isDownloading: Bool { download != nil }
+    /// Whether it can still be stopped: until what was downloaded passes its
+    /// check. After that the app is being put in place, and stopping half
+    /// way would leave it unsigned.
+    private(set) var canCancelDownload = false
+    var isDownloading: Bool { download != nil && canCancelDownload }
     /// The imported signing certificate, or `nil` when there is none.
     private(set) var signingIdentity: IdentitySummary?
     var hasSigningIdentity: Bool { signingIdentity != nil }
@@ -198,6 +202,7 @@ final class AppModel {
             try self.takeIdentityFromSetup()
             self.guests = try self.services.guests.apps()
             self.sources = try self.services.sources.all()
+            self.origins = try self.services.origins.all()
             self.signingIdentity = try self.services.identities.load().map { IdentitySummary($0.certificate) }
             EngineBridge.setGuestsAreSigned(self.hasSigningIdentity)
         }
@@ -274,6 +279,7 @@ final class AppModel {
         } catch {
             problem = Problem(error)
         }
+        await checkForUpdatesIfDue()
     }
 
     func importPairing(from url: URL) async {
@@ -433,13 +439,18 @@ final class AppModel {
         await perform("Adding to Harbor") {
             let local = try Self.copySecurityScoped(url)
             defer { try? FileManager.default.removeItem(at: local) }
-            try await self.installGuest(fromIPAAt: local)
+            let guest = try await self.installGuest(fromIPAAt: local)
+            // A copy from Files is no longer the source's: nothing says
+            // where a newer one would come from.
+            try self.recordOrigin(nil, of: guest)
         }
     }
 
     /// Unpacks an IPA that is already in Harbor's own space, adds the app to
-    /// the container and signs it.
-    private func installGuest(fromIPAAt local: URL) async throws {
+    /// the container and signs it. With `expectedBundleIdentifier`, the IPA
+    /// must be that app.
+    @discardableResult
+    private func installGuest(fromIPAAt local: URL, expectedBundleIdentifier: String? = nil) async throws -> GuestApp {
         let work = FileManager.default.temporaryDirectory
             .appendingPathComponent("harbor-guest-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
@@ -448,8 +459,10 @@ final class AppModel {
         activity = "Adding to Harbor"
         let library = services.guests
         let guest = try await Task.detached {
-            try library.install(appBundleAt: IPA.unpack(local, into: work))
+            try library.install(
+                appBundleAt: IPA.unpack(local, into: work), expectedBundleIdentifier: expectedBundleIdentifier)
         }.value
+        icons[guest.folderName] = nil
         guests = try library.apps()
 
         #if targetEnvironment(simulator)
@@ -462,6 +475,7 @@ final class AppModel {
             try await sign(guest)
         }
         #endif
+        return guest
     }
 
     // MARK: Sources
@@ -511,47 +525,78 @@ final class AppModel {
 
     /// Downloads a version of an app from a source and adds it to Harbor.
     /// Returns at once; `cancelDownload` stops it.
-    func startAdding(_ version: SourceCatalogue.Version, of app: SourceCatalogue.App) {
+    func startAdding(_ version: SourceCatalogue.Version, of app: SourceCatalogue.App, from source: SavedSource) {
         guard download == nil, !isBusy else { return }
         download = Task {
-            await self.add(version, of: app)
+            await self.add(version, of: app, from: source)
             self.download = nil
         }
     }
 
     func cancelDownload() {
+        guard canCancelDownload else { return }
         download?.cancel()
     }
 
-    private func add(_ version: SourceCatalogue.Version, of app: SourceCatalogue.App) async {
-        let name = app.name
-        await perform("Downloading \(name)") {
-            let file = try await self.services.downloader.download(
-                version.downloadURL, limit: ArtifactDownloader.appLimit
-            ) { [weak self] received, expected in
-                Task { @MainActor in
-                    self?.showDownload(of: name, received: received, expected: expected ?? version.size)
-                }
-            }
-            defer { try? FileManager.default.removeItem(at: file) }
-
-            self.activity = "Checking \(name)"
-            let expectation = version.expectation
-            _ = try await Task.detached {
-                try ArtifactVerifier.verify(fileAt: file, against: expectation, policy: .allowUnverified)
-            }.value
-            try Task.checkCancellation()
-
-            // Past this point the app is being put in place; stopping
-            // half way would leave it unsigned.
-            self.download = nil
-            try await self.installGuest(fromIPAAt: file)
+    private func add(_ version: SourceCatalogue.Version, of app: SourceCatalogue.App, from source: SavedSource) async {
+        await perform("Downloading \(app.name)") {
+            let guest = try await self.fetchAndInstall(version, name: app.name, replacing: nil)
+            // Some sources list an app under one identifier and serve it
+            // under another. Where that happens, which listing is this app's
+            // can't be said, and it is not recorded.
+            try self.recordOrigin(
+                guest.bundleIdentifier == app.bundleIdentifier
+                    ? AppOrigin(
+                        sourceURL: source.url, listingName: app.name, version: version.version,
+                        sha256: version.sha256, addedAt: Date())
+                    : nil,
+                of: guest)
         }
+    }
+
+    /// Downloads `version`, checks it against what the source published,
+    /// and puts it in Harbor. It can be cancelled until the check passes.
+    ///
+    /// With `replacing`, as for an update, the download must be that app;
+    /// it replaces the code and keeps the app's data.
+    private func fetchAndInstall(
+        _ version: SourceCatalogue.Version,
+        name: String,
+        replacing guest: GuestApp?
+    ) async throws -> GuestApp {
+        activity = "Downloading \(name)"
+        canCancelDownload = true
+        defer { canCancelDownload = false }
+
+        let file = try await services.downloader.download(
+            version.downloadURL, limit: ArtifactDownloader.appLimit
+        ) { [weak self] received, expected in
+            Task { @MainActor in
+                self?.showDownload(of: name, received: received, expected: expected ?? version.size)
+            }
+        }
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        activity = "Checking \(name)"
+        let expectation = version.expectation
+        _ = try await Task.detached {
+            try ArtifactVerifier.verify(fileAt: file, against: expectation, policy: .allowUnverified)
+        }.value
+        try Task.checkCancellation()
+        canCancelDownload = false
+
+        if let guest {
+            // Its code is about to be replaced under it.
+            for session in sessions.running where session.guest.folderName == guest.folderName {
+                sessions.close(session.id)
+            }
+        }
+        return try await installGuest(fromIPAAt: file, expectedBundleIdentifier: guest?.bundleIdentifier)
     }
 
     private func showDownload(of name: String, received: Int64, expected: Int64?) {
         // Reports can arrive after the download has moved on.
-        guard download != nil, activity?.hasPrefix("Downloading") == true else { return }
+        guard isDownloading, activity?.hasPrefix("Downloading \(name)") == true else { return }
         let done = received.formatted(.byteCount(style: .file))
         if let expected, expected >= received {
             activity = "Downloading \(name) · \(done) of \(expected.formatted(.byteCount(style: .file)))"
@@ -741,10 +786,146 @@ final class AppModel {
         do {
             try services.guests.remove(guest)
             guests = try services.guests.apps()
+            try recordOrigin(nil, of: guest)
             QuickActions.keep(guests, scheme: Self.scheme)
         } catch {
             problem = Problem(error)
         }
+    }
+
+    // MARK: Updates
+
+    /// Where each app in Harbor came from, by bundle identifier.
+    private(set) var origins: [String: AppOrigin] = [:]
+    /// Newer versions offered by the sources the apps came from.
+    private(set) var updates: [AppUpdate] = []
+    private(set) var isCheckingForUpdates = false
+    private(set) var lastUpdateCheck: Date?
+    /// Sources that couldn't be read at the last check, by name. Apps from
+    /// them may have updates that aren't shown.
+    private(set) var unreadSources: [String] = []
+
+    /// Whether Harbor looks for updates by itself when it comes to the
+    /// front. Looking reads the sources, as browsing them does; it never
+    /// installs anything.
+    var checksForUpdates = UserDefaults.standard.object(forKey: AppModel.checksForUpdatesKey) as? Bool ?? true {
+        didSet { UserDefaults.standard.set(checksForUpdates, forKey: Self.checksForUpdatesKey) }
+    }
+    private static let checksForUpdatesKey = "HarborChecksForUpdates"
+    /// How long a check stays fresh before coming to the front looks again.
+    private static let updateCheckInterval: TimeInterval = 6 * 3600
+
+    func update(for guest: GuestApp) -> AppUpdate? {
+        updates.first { $0.guest.folderName == guest.folderName }
+    }
+
+    /// Where `guest` came from, for the Library to say.
+    func origin(of guest: GuestApp) -> SavedSource? {
+        guard let origin = origins[guest.bundleIdentifier] else { return nil }
+        return sources.first { $0.id == origin.sourceID }
+    }
+
+    func checkForUpdatesIfDue() async {
+        guard checksForUpdates, hasLoaded else { return }
+        if let lastUpdateCheck, Date().timeIntervalSince(lastUpdateCheck) < Self.updateCheckInterval { return }
+        await checkForUpdates()
+    }
+
+    /// Reads the sources the apps came from again and works out which apps
+    /// have newer versions. It installs nothing.
+    func checkForUpdates() async {
+        guard hasLoaded, !isCheckingForUpdates else { return }
+        guard !guests.isEmpty, !sources.isEmpty else {
+            updates = []
+            unreadSources = []
+            lastUpdateCheck = Date()
+            return
+        }
+        isCheckingForUpdates = true
+        defer { isCheckingForUpdates = false }
+
+        // Only the sources apps came from, unless an app has no recorded
+        // source: then any source might be its own.
+        let recorded = Set(guests.compactMap { origin(of: $0)?.id })
+        let needsAll = guests.contains { origin(of: $0) == nil }
+        let wanted = needsAll ? sources : sources.filter { recorded.contains($0.id) }
+
+        var read: [ReadSource] = []
+        var unread: [String] = []
+        // Read side by side; each waits on the network, not on the others.
+        let reads = wanted.map { source in
+            Task { @MainActor in
+                (source: source, catalogue: try? await self.catalogue(of: source, reload: true))
+            }
+        }
+        for task in reads {
+            let result = await task.value
+            if let catalogue = result.catalogue {
+                read.append(ReadSource(source: result.source, catalogue: catalogue))
+            } else {
+                unread.append(result.source.name)
+            }
+        }
+
+        updates = UpdateFinder.updates(
+            for: guests,
+            origins: origins,
+            sources: read,
+            everySourceRead: unread.isEmpty,
+            systemVersion: UIDevice.current.systemVersion
+        ).sorted { $0.guest.name.localizedStandardCompare($1.guest.name) == .orderedAscending }
+        unreadSources = unread.sorted()
+        lastUpdateCheck = Date()
+    }
+
+    /// Downloads and puts in place `chosen`, one after another. Returns at
+    /// once; `cancelDownload` stops it while a download is running, and the
+    /// updates already done stay done. One that fails doesn't stop the rest.
+    func startUpdating(_ chosen: [AppUpdate]) {
+        guard download == nil, !isBusy, !chosen.isEmpty else { return }
+        download = Task {
+            await self.apply(chosen)
+            self.download = nil
+        }
+    }
+
+    private func apply(_ chosen: [AppUpdate]) async {
+        var failures: [(name: String, error: any Error)] = []
+        await perform("Updating") {
+            for (index, update) in chosen.enumerated() {
+                try Task.checkCancellation()
+                do {
+                    // Recording it withdraws the offer.
+                    let guest = try await self.fetchAndInstall(
+                        update.version,
+                        name: chosen.count == 1 ? update.guest.name : "\(update.guest.name) (\(index + 1) of \(chosen.count))",
+                        replacing: update.guest)
+                    try self.recordOrigin(update.origin(addedAt: Date()), of: guest)
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    // Its offer stays, to try again.
+                    failures.append((update.guest.name, error))
+                }
+            }
+        }
+        guard let first = failures.first else { return }
+        if failures.count == 1 {
+            let reason = Problem(first.error)
+            problem = Problem(title: "\(first.name) wasn't updated", detail: "\(reason.title). \(reason.detail)")
+        } else {
+            let names = failures.map(\.name).formatted(.list(type: .and))
+            problem = Problem(
+                title: "\(failures.count) apps weren't updated",
+                detail: "\(names) kept the version they had. \(Problem(first.error).detail)")
+        }
+    }
+
+    /// Records where `guest` came from, or with `nil` forgets it. Any update
+    /// offered for it is withdrawn: what it is has changed.
+    private func recordOrigin(_ origin: AppOrigin?, of guest: GuestApp) throws {
+        origins = try services.origins.set(origin, for: guest.bundleIdentifier)
+        updates.removeAll { $0.guest.folderName == guest.folderName }
     }
 
     // MARK: Storage

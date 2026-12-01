@@ -44,6 +44,9 @@ public enum GuestLibraryError: Error, Equatable, Sendable {
     case encrypted
     /// No 64-bit ARM code to run.
     case unsupportedArchitecture
+    /// An update was expected to be the app with `expected`, and the
+    /// download is another app. Nothing was replaced.
+    case differentApp(expected: String, found: String)
 }
 
 /// Guest apps and their data on disk, in the layout LiveContainer's engine
@@ -128,7 +131,11 @@ public struct GuestLibrary: Sendable {
 
     /// Installs an unpacked `.app`. The source is moved into the library.
     /// Installing over an existing app replaces its code and keeps its data.
-    public func install(appBundleAt source: URL) throws -> GuestApp {
+    ///
+    /// With `expectedBundleIdentifier`, as for an update, the bundle must be
+    /// that app: a source that serves another one under an app's name must
+    /// not get it added, or replace something else.
+    public func install(appBundleAt source: URL, expectedBundleIdentifier: String? = nil) throws -> GuestApp {
         let fileManager = FileManager.default
         guard
             let info = try? Self.readPropertyList(source.appendingPathComponent("Info.plist")),
@@ -138,6 +145,9 @@ public struct GuestLibrary: Sendable {
             Identifier.isPathComponent(executableName)
         else {
             throw GuestLibraryError.notAnApp
+        }
+        if let expectedBundleIdentifier, bundleIdentifier != expectedBundleIdentifier {
+            throw GuestLibraryError.differentApp(expected: expectedBundleIdentifier, found: bundleIdentifier)
         }
 
         let executable = source.appendingPathComponent(executableName)

@@ -100,6 +100,10 @@ struct Problem: Identifiable, Equatable {
             self.init(title: "Unsafe file", detail: "Harbor didn't unpack this file. (\(policy))")
         case GuestLibraryError.unsupportedArchitecture:
             self.init(title: "Can't run this app", detail: "It isn't built for iPhone.")
+        case GuestLibraryError.differentApp(let expected, let found):
+            self.init(
+                title: "Update rejected",
+                detail: "The source offered a different app (\(found)) as an update to \(expected), so nothing was changed.")
         case GuestLibraryError.notAnApp, GuestLibraryError.missingExecutable:
             self.init(title: "Not an app", detail: "This file doesn't contain an app Harbor can use.")
         case IdentityImportError.unreadable:

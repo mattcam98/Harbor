@@ -51,6 +51,7 @@ struct RootView: View {
         TabView(selection: $router.tab) {
             screen { LibraryView(model: model) }
                 .tabItem { Label("Apps", systemImage: "square.grid.2x2.fill") }
+                .badge(model.updates.count)
                 .tag(Router.Tab.apps)
             screen { SourcesView(model: model) }
                 .tabItem { Label("Sources", systemImage: "tray.full.fill") }

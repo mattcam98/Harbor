@@ -24,6 +24,8 @@ struct Services: Sendable {
     let identityInbox: IdentityInbox
     /// The sources of apps the user has added.
     let sources: SourceList
+    /// Which source each app in Harbor came from, for updates.
+    let origins: AppOriginList
     let downloader: ArtifactDownloader
     /// Measures the space Harbor and its apps take.
     let storage: StorageInventory
@@ -78,6 +80,7 @@ struct Services: Sendable {
             pairingInbox: PairingInbox(directory: support),
             identityInbox: IdentityInbox(directory: support),
             sources: SourceList(fileURL: support.appendingPathComponent("sources.json")),
+            origins: AppOriginList(fileURL: support.appendingPathComponent("origins.json")),
             downloader: ArtifactDownloader(),
             storage: StorageInventory(
                 home: documents.deletingLastPathComponent(),
