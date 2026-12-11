@@ -59,6 +59,8 @@ cp scripts/fixtures/guest/Info.plist "$out/legacy/Payload/Legacy.app/Info.plist"
   -c 'Delete :UIApplicationSceneManifest' \
   -c 'Set :CFBundleIdentifier com.example.harborlegacy' \
   -c 'Set :CFBundleDisplayName Legacy Guest' \
+  -c 'Add :UIStatusBarHidden bool true' \
+  -c 'Add :UIViewControllerBasedStatusBarAppearance bool false' \
   "$out/legacy/Payload/Legacy.app/Info.plist"
 (cd "$out/legacy" && zip -qry ../Legacy.ipa Payload)
 legacy_ipa="$(pwd)/$out/Legacy.ipa"

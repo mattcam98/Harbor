@@ -219,11 +219,12 @@ final class LaunchPlaceholder: UIView {
     }
 }
 
-/// The way back to Harbor from a guest, shown only for a moment: when the
-/// guest is opened from Harbor, and when Harbor comes back to the front
-/// with a guest on screen, as iOS shows a "back to" link in the status bar
-/// when one app opens another. It then fades away entirely and the guest
-/// has the whole screen.
+/// The way back to Harbor from a guest. In full ("‹ Harbor") when the guest
+/// is opened from Harbor, when Harbor comes back to the front with a guest
+/// on screen, and when touched; a few seconds later it shrinks to a faint
+/// "‹" at the edge, which still works, so the way back is always there. It
+/// faded away entirely until 11 December 2026, which left people without
+/// one.
 ///
 /// iOS reserves its gestures for itself, so there is no swipe a guest could
 /// not also want, and Harbor shares its Home Screen icon and its place in
@@ -236,8 +237,10 @@ private final class ReturnHandle: UIButton {
     var menuProvider: (() -> [UIMenuElement])?
 
     private static let height: CGFloat = 36
-    /// How long it stays after it was last shown or touched.
+    /// How long it stays in full after it was last shown or touched.
     private static let shownFor = Duration.seconds(4)
+    /// How it looks once it has shrunk: faint, but enough to see and touch.
+    private static let shrunkAlpha: CGFloat = 0.45
     private var area = CGRect.zero
     private var dimming: Task<Void, Never>?
 
@@ -261,12 +264,9 @@ private final class ReturnHandle: UIButton {
         configuration.image = UIImage(systemName: "chevron.backward")
         configuration.imagePadding = 4
         configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
-        var title = AttributedString("Harbor")
-        title.font = .systemFont(ofSize: 14, weight: .semibold)
-        configuration.attributedTitle = title
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 12)
         configuration.cornerStyle = .capsule
         self.configuration = configuration
+        setShrunk(false)
         accessibilityLabel = "Back to Harbor"
         accessibilityHint = "Touch and hold for other running apps."
         alpha = 0
@@ -302,8 +302,8 @@ private final class ReturnHandle: UIButton {
         frame = CGRect(origin: CGPoint(x: x, y: area.minY + min(max(fraction, 0), 1) * travel), size: size)
     }
 
-    /// Shows it now, or after `delay` unless something else decides first,
-    /// and fades it away a few seconds later.
+    /// Shows it in full now, or after `delay` unless something else decides
+    /// first, and shrinks it a few seconds later.
     func wake(after delay: Duration = .zero) {
         dimming?.cancel()
         dimming = Task { [weak self] in
@@ -313,11 +313,11 @@ private final class ReturnHandle: UIButton {
             // Taken away again before this got to run.
             guard !Task.isCancelled else { return }
             self?.appear()
-            // Someone who cannot see it fade would lose it; it stays.
+            // Someone using VoiceOver gets it in full, with its name.
             guard !UIAccessibility.isVoiceOverRunning else { return }
             try? await Task.sleep(for: Self.shownFor)
             guard !Task.isCancelled else { return }
-            self?.fade()
+            self?.shrink()
         }
     }
 
@@ -333,18 +333,32 @@ private final class ReturnHandle: UIButton {
     private func appear() {
         accessibilityElementsHidden = false
         UIView.animate(withDuration: 0.25, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+            self.setShrunk(false)
             self.alpha = 1
         }
     }
 
-    /// Fully: a view this transparent no longer takes touches, so the guest
-    /// gets them.
-    private func fade() {
+    private func shrink() {
         UIView.animate(withDuration: 0.6, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
-            self.alpha = 0
-        } completion: { [weak self] finished in
-            if finished { self?.accessibilityElementsHidden = true }
+            self.setShrunk(true)
+            self.alpha = Self.shrunkAlpha
         }
+    }
+
+    /// Just the chevron, or with "Harbor" beside it. Stays at its edge.
+    private func setShrunk(_ shrunk: Bool) {
+        guard var configuration else { return }
+        if shrunk {
+            configuration.attributedTitle = nil
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10)
+        } else {
+            var title = AttributedString("Harbor")
+            title.font = .systemFont(ofSize: 14, weight: .semibold)
+            configuration.attributedTitle = title
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 12)
+        }
+        self.configuration = configuration
+        if area != .zero { place(in: area) }
     }
 
     @objc private func dragged(_ gesture: UIPanGestureRecognizer) {

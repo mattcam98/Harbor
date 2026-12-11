@@ -127,6 +127,14 @@ static UIViewController *MakeRootController(void) {
     });
 
 #if LEGACY_LIFECYCLE
+    // As older apps do: the status bar is hidden while the app launches
+    // (UIStatusBarHidden, with UIViewControllerBasedStatusBarAppearance
+    // off, set by guest-smoke-test.sh) and shown through UIApplication once
+    // it has. Beside Harbor, Harbor's status bar has to come back too.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [application setStatusBarHidden:NO withAnimation:UIStatusBarAnimationNone];
+#pragma clang diagnostic pop
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.rootViewController = MakeRootController();
     [self.window makeKeyAndVisible];

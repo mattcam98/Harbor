@@ -38,9 +38,8 @@ Settings › This iPhone says Connected.
 
 1. Apps › + › Add from Files, pick the test app. Expected: it's listed.
 2. Tap it. Expected: its icon on a plain screen, then the app, with a
-   "‹ Harbor" button at the edge that fades away after a few seconds.
-   Tapping the button while it shows returns to Harbor, with the app under
-   Open.
+   "‹ Harbor" button at the edge that shrinks to a faint "‹" after a few
+   seconds. Tapping either returns to Harbor, with the app under Open.
 3. Open a second app, touch and hold the button. Expected: a menu to switch
    between them or close one. A switched-to app is where you left it.
 4. Go to the Home Screen and tap Harbor's icon. Expected: the app you left,
@@ -54,7 +53,9 @@ Settings › This iPhone says Connected.
 
 If an app won't open beside Harbor, try Open Full Screen and note the app.
 An app with a dark top, such as a video player, should show white status
-bar text, as it does full screen.
+bar text, as it does full screen. Every app should keep the status bar and
+its top bar clear of the Dynamic Island, and the "‹ Harbor" button should
+shrink to a faint "‹" at the edge after a few seconds, not disappear.
 
 6. Sign in first (section 3), then open the test app full screen. Its
    screen says whether it can see Harbor's secrets. Expected: "Harbor's

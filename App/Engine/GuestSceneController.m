@@ -1,6 +1,7 @@
 #import "GuestSceneController.h"
 
 @import ObjectiveC;
+#import <objc/message.h>
 #import "AppSceneViewController.h"
 #import "utils.h"
 
@@ -107,9 +108,10 @@ static __weak HarborGuestSceneController *HarborOnScreen;
 }
 
 /// Reads what the guest asks of the status bar and the Home indicator. A
-/// value this iOS does not report is left as it was. The style is the one
-/// `GuestFixes/StatusBarStyle.m` reports from inside the guest: iOS itself
-/// reports the default while the guest's own status bar is off.
+/// value this iOS does not report is left as it was. The style and whether
+/// it is hidden are what `GuestFixes/StatusBar.m` reports from inside the
+/// guest: iOS itself reports the default style, and an app that shows its
+/// status bar through UIApplication as still hidden.
 - (void)readSystemAppearanceFrom:(id)clientSettings {
     BOOL changed = NO;
     if ([clientSettings respondsToSelector:@selector(statusBarStyle)]) {
@@ -147,7 +149,14 @@ static __weak HarborGuestSceneController *HarborOnScreen;
 
     // Creating the scene controller starts the extension. If the extension
     // cannot be found it reports that to the delegate and returns nil.
+    HarborShareStatusBarHeights();
     self.scene = [[AppSceneViewController alloc] initWithBundleId:self.folderName dataUUID:self.container delegate:self];
+    // As LiveContainer's maximised windows (its multitask mode 1): the guest
+    // fills the screen, so its status bar is on, not off as in a floating
+    // window. Read when its scene is first set up.
+    if ([self.scene respondsToSelector:NSSelectorFromString(@"isNativeWindow")]) {
+        [self.scene setValue:@YES forKey:@"isNativeWindow"];
+    }
     if (!self.scene) return;
 
     [self addChildViewController:self.scene];
@@ -291,6 +300,40 @@ static __weak HarborGuestSceneController *HarborOnScreen;
     // The first settings the guest sees: size, safe area, appearance.
     [self appSceneVC:vc didUpdateFromSettings:vc.presenter.scene.settings.mutableCopy transitionContext:nil lifecycleActionType:0];
     [self observeScene];
+}
+
+/// The settings iOS gives Harbor's own scene.
+static id HarborWindowSceneSettings(UIWindowScene *scene) {
+    SEL fbsScene = NSSelectorFromString(@"_FBSScene");
+    if (![scene respondsToSelector:fbsScene]) return nil;
+    id hosted = ((id (*)(id, SEL))objc_msgSend)(scene, fbsScene);
+    return [hosted respondsToSelector:@selector(settings)] ? [hosted valueForKey:@"settings"] : nil;
+}
+
+/// Tells guests how high Harbor's status bar is, upright and sideways
+/// (`GuestFixes/StatusBar.m`, which reads it).
+///
+/// Harbor's status bar is the one on screen over a guest, but the guest's
+/// own UIStatusBarManager reports a hidden status bar 0 points high, and the
+/// scene hosting view that makes its settings since iOS 18 gives no way to
+/// change that (iOS 27). Apps that lay out from it rather than from the safe
+/// area put their top bar under the Dynamic Island.
+static void HarborShareStatusBarHeights(void) {
+    UIWindowScene *scene = nil;
+    for (UIScene *candidate in UIApplication.sharedApplication.connectedScenes) {
+        if ([candidate isKindOfClass:UIWindowScene.class]) {
+            scene = (UIWindowScene *)candidate;
+            break;
+        }
+    }
+    id settings = HarborWindowSceneSettings(scene);
+    SEL heightFor = NSSelectorFromString(@"defaultStatusBarHeightForOrientation:");
+    if (![settings respondsToSelector:heightFor]) return;
+    double (*height)(id, SEL, long) = (double (*)(id, SEL, long))objc_msgSend;
+    [NSUserDefaults.lcSharedDefaults setObject:@{
+        @"portrait": @(height(settings, heightFor, UIInterfaceOrientationPortrait)),
+        @"landscape": @(height(settings, heightFor, UIInterfaceOrientationLandscapeRight)),
+    } forKey:@"HarborStatusBarHeights"];
 }
 
 /// Harbor's own scene changed (rotation, light or dark, size). Pass on what

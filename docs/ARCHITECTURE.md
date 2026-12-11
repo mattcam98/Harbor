@@ -136,9 +136,11 @@ which iOS keeps for itself. Within those limits:
 - Tapping Harbor's icon brings back whatever was on screen, as for any app:
   iOS gives no way to tell that tap from a return through the app switcher.
   So when Harbor comes back without a link, or a guest is opened from inside
-  Harbor, a small "‹ Harbor" button shows at the edge for a few seconds and
-  then fades away entirely, like the "back to" link iOS shows when one app
-  opens another. It stays while VoiceOver is on. A guest opened from its
+  Harbor, a small "‹ Harbor" button shows at the edge for a few seconds,
+  like the "back to" link iOS shows when one app opens another, and then
+  shrinks to a faint "‹" that still works (until 11 December 2026 it faded
+  away entirely, which left no way back on screen). It stays in full while
+  VoiceOver is on. A guest opened from its
   own icon or a quick action gets no button.
 
 What a guest beside Harbor gets that an app would get from iOS
@@ -151,20 +153,31 @@ beside Harbor, Harbor is its host and has to pass them on:
   the phone is held. Without this every guest was turned sideways with
   the phone: a video app whose player page stays upright came out broken,
   and never went full screen.
-- The status bar and the Home indicator (11 December 2026). iOS keeps a
-  guest's own status bar off, and Harbor's shows in its place, so Harbor's
-  window follows what the guest on screen asks of it: hidden or not, and
-  its style; whether the Home indicator hides itself; and which edges
-  defer the system's gestures (`HarborFollowSystemAppearance` in
+- The status bar and the Home indicator (11 December 2026). Harbor's
+  status bar is the one on screen over a guest, so Harbor's window follows
+  what the guest on screen asks of it: hidden or not, and its style;
+  whether the Home indicator hides itself; and which edges defer the
+  system's gestures (`HarborFollowSystemAppearance` in
   `App/Engine/GuestSceneController.m`, since SwiftUI's root controller
-  never asks a child). A guest reports these to its host, except the
-  style: with its own status bar off it reports the default whatever it
-  asks for, so an app with a dark top got black text that it does not get
-  full screen. `GuestFixes/StatusBarStyle.m` reports the style its view
-  controllers ask for. A tap on the status bar goes to the guest, which
-  scrolls to the top, as LiveContainer's `LCStatusBarManager` does. Checked
-  on the simulator with the smoke-test guest, which asks for white text:
-  white beside Harbor as full screen, dark again in Harbor's own screens.
+  never asks a child). A tap on the status bar goes to the guest, which
+  scrolls to the top, as LiveContainer's `LCStatusBarManager` does. Two
+  things the guest reports needed fixing, in `GuestFixes/StatusBar.m`: the
+  style was always the default, so an app with a dark top got black text;
+  and an app that hides its status bar while it launches (UIStatusBarHidden)
+  and shows it through UIApplication went on reporting it hidden, so
+  Harbor's window hid its status bar for good. That was seen on an iPhone
+  the day it shipped, and the legacy smoke-test guest now does the same.
+  The guest was also told of no status bar at all (hidden, 0 points high),
+  so apps that lay out from it rather than from the safe area put their
+  top bar under the Dynamic Island: Harbor turns the guest's status bar on
+  (LiveContainer's `isNativeWindow`, as its maximised windows do), shares
+  its own height (`HarborStatusBarHeights` in the app group), and the
+  guest's UIStatusBarManager and UIApplication report it. Since iOS 18 the
+  scene hosting view, not LiveContainer, makes the guest's scene settings,
+  and on iOS 27 it offers no way to pass the height on there. Checked on
+  the simulator: white text beside Harbor as full screen, dark again in
+  Harbor's own screens, and the legacy guest keeps Harbor's status bar
+  (it lost it before) and sees one 54 points high (it saw 0).
 - Background audio. Both processes declare the `audio` background mode.
   This is not the silent-audio keep-alive D2 replaces: Harbor plays
   nothing, and the mode keeps a process running only while it plays.

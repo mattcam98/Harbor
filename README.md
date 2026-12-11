@@ -71,9 +71,10 @@ Settings › App Updates turns the automatic check off.
 ## Several apps at once, and Picture in Picture
 
 An app opens inside Harbor, filling the screen with its own status bar, so
-several can be open at once. The "‹ Harbor" button that shows for a few
-seconds goes back to Harbor; touch and hold it to switch to another open
-app or close this one. iOS treats an app inside Harbor as part of Harbor,
+several can be open at once. The "‹ Harbor" button goes back to Harbor;
+after a few seconds it shrinks to a faint "‹" at the edge, which still
+works, and you can drag it to either side. Touch and hold it to switch to
+another open app or close this one. iOS treats an app inside Harbor as part of Harbor,
 though: it can't use Picture in Picture, and it shares Harbor's card in
 the app switcher.
 
