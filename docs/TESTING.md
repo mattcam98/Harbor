@@ -50,6 +50,12 @@ Settings › This iPhone says Connected.
    the app's icon on a plain screen, then the app, without Harbor's own
    screens in between and without the "‹ Harbor" button. With Harbor already
    open on another app, the icon switches to this one.
+6. Play a video in an app inside Harbor (YouTube, say) and go to the Home
+   Screen. Expected: a Picture in Picture window with the whole app in it,
+   still playing. Its expand button returns to Harbor on that app; its
+   close button stops the window, and Harbor's icon then opens the app as
+   you left it. With nothing playing, going Home shows no window. Touch
+   and hold "‹ Harbor" › Picture in Picture starts one by hand.
 
 If an app won't open beside Harbor, try Open Full Screen and note the app.
 An app with a dark top, such as a video player, should show white status
@@ -57,7 +63,7 @@ bar text, as it does full screen. Every app should keep the status bar and
 its top bar clear of the Dynamic Island, and the "‹ Harbor" button should
 shrink to a faint "‹" at the edge after a few seconds, not disappear.
 
-6. Sign in first (section 3), then open the test app full screen. Its
+7. Sign in first (section 3), then open the test app full screen. Its
    screen says whether it can see Harbor's secrets. Expected: "Harbor's
    secrets: not visible". "VISIBLE" means the engine's keychain hooks are
    not keeping a well-behaved app away from the Apple ID session, signing

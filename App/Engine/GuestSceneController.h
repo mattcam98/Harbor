@@ -46,6 +46,10 @@ NS_SWIFT_UI_ACTOR
 /// Called when any of them changes.
 @property (nonatomic, copy, nullable) void (^onSystemAppearanceChanged)(void);
 
+/// Whether the guest is playing a video or sound, as it reports
+/// (`GuestFixes/PlayingReport.m`).
+@property (nonatomic, readonly) BOOL guestIsPlaying;
+
 /// The guest on screen, which taps on the status bar go to, as they would
 /// to an app of its own: scrolling to the top. `nil` while Harbor's own
 /// interface is.
@@ -78,5 +82,40 @@ void HarborFollowSystemAppearance(UIViewController *root, UIViewController *_Nul
 /// Tells `root`'s window that what it follows changed.
 NS_SWIFT_UI_ACTOR
 void HarborUpdateSystemAppearance(UIViewController *root);
+
+/// Picture in Picture for a guest beside Harbor, as LiveContainer gives its
+/// windows (its PiPManager): the guest's whole window, in a video call's
+/// Picture in Picture window that Harbor owns.
+///
+/// iOS will not show a guest's own Picture in Picture: it starts it for the
+/// app that leaves the screen, Harbor, and SpringBoard will not draw one for
+/// an app extension's process. Harbor can show one of its own, though, and
+/// move the guest's view into it. The guest is kept in the foreground
+/// meanwhile, so a video plays on.
+NS_SWIFT_UI_ACTOR
+@interface HarborPictureInPicture : NSObject
+
+@property (class, nonatomic, readonly) HarborPictureInPicture *shared;
+/// Whether this iPhone or iPad has Picture in Picture.
+@property (class, nonatomic, readonly) BOOL isSupported;
+/// The guest in Picture in Picture, if any.
+@property (nonatomic, readonly, weak, nullable) HarborGuestSceneController *guest;
+/// It started when Harbor left the screen, not on request.
+@property (nonatomic, readonly) BOOL startedAutomatically;
+
+@property (nonatomic, copy, nullable) void (^onStarted)(HarborGuestSceneController *guest);
+/// The user asked for the guest back in Harbor.
+@property (nonatomic, copy, nullable) void (^onRestore)(HarborGuestSceneController *guest);
+@property (nonatomic, copy, nullable) void (^onStopped)(HarborGuestSceneController *guest);
+
+/// Gets `guest`, the one on screen, ready to go into Picture in Picture by
+/// itself when Harbor leaves the screen, if `automatically`. `nil` when
+/// Harbor's own interface is on screen. Does nothing while one is shown.
+- (void)prepareFor:(nullable HarborGuestSceneController *)guest automatically:(BOOL)automatically;
+/// Shows `guest` in Picture in Picture now.
+- (void)start:(HarborGuestSceneController *)guest;
+- (void)stop;
+
+@end
 
 NS_ASSUME_NONNULL_END

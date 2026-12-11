@@ -74,15 +74,21 @@ An app opens inside Harbor, filling the screen with its own status bar, so
 several can be open at once. The "‹ Harbor" button goes back to Harbor;
 after a few seconds it shrinks to a faint "‹" at the edge, which still
 works, and you can drag it to either side. Touch and hold it to switch to
-another open app or close this one. iOS treats an app inside Harbor as part of Harbor,
-though: it can't use Picture in Picture, and it shares Harbor's card in
-the app switcher.
+another open app or close this one. iOS treats an app inside Harbor as part
+of Harbor, so it shares Harbor's card in the app switcher.
 
-For Picture in Picture, touch and hold the app in the Library and turn on
-**Always Open Full Screen**. Harbor then becomes that app each time it
-opens, as an app opened from LiveContainer does, and it gets Picture in
-Picture and a card of its own in the app switcher, but only one app runs at
-a time. To get back to Harbor, close the app in the app switcher. When you
+When you leave Harbor while the app on screen is playing a video or sound,
+Harbor puts the whole app in a Picture in Picture window, as LiveContainer
+does, and it keeps playing. Expand it to go back to the app. It is the
+app's whole screen, not just its video, and has no play or skip buttons:
+use the app's own. "Picture in Picture" in the "‹ Harbor" button's menu
+starts one by hand.
+
+For an app's own Picture in Picture, with just the video, touch and hold
+the app in the Library and turn on **Always Open Full Screen**. Harbor then
+becomes that app each time it opens, as an app opened from LiveContainer
+does, and it gets the app's own Picture in Picture and a card of its own in
+the app switcher, but only one app runs at a time. To get back to Harbor, close the app in the app switcher. When you
 leave the app and it isn't playing anything or in Picture in Picture, it
 closes by itself about 30 seconds later, so Harbor opens next time, and the
 nightly Renew Harbor automation finds Harbor rather than the app.

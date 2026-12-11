@@ -219,12 +219,31 @@ beside Harbor, Harbor is its host and has to pass them on:
   attempt that watched the preview's YTPlayerViewController instead did
   not stop the sound. On the iPhone the overlap was gone and the log
   showed the preview's player paused as the video started.
-- Not Picture in Picture, which no host can pass on. iOS starts it for the
-  app that leaves the screen, which is Harbor, not the guest's process; and
-  when the guest starts it itself, SpringBoard will not draw it for an app
-  extension's process ("RunningBoard does not support directly launching
-  xpcservice<…LiveProcess…>"): the window shows its controls over a black
-  picture. Opened full screen, a guest is Harbor's own process, an
+- Not the guest's own Picture in Picture, which no host can pass on. iOS
+  starts it for the app that leaves the screen, which is Harbor, not the
+  guest's process; and when the guest starts it itself, SpringBoard will
+  not draw it for an app extension's process ("RunningBoard does not
+  support directly launching xpcservice<…LiveProcess…>"): the window shows
+  its controls over a black picture. Harbor shows one of its own instead,
+  as LiveContainer's PiPManager does (`HarborPictureInPicture` in
+  `App/Engine/GuestSceneController.m`): a video call's Picture in Picture
+  window (AVPictureInPictureVideoCallViewController), with the guest's
+  whole view moved into it and scaled, the guest kept in the foreground,
+  and only the close and expand buttons. It starts by itself when Harbor
+  leaves the screen while the guest on screen plays. Harbor cannot hear
+  that itself: its audio session counts the extension's sound as Harbor's
+  own, so `isOtherAudioPlaying` stayed NO. The guest says so instead
+  (`GuestFixes/PlayingReport.m`: any AVPlayer or
+  AVSampleBufferRenderSynchronizer at a rate other than 0, written to the
+  app group under its process ID). Expand returns to Harbor on the guest;
+  close leaves it on screen for Harbor's return and sends it to the
+  background, since on iOS 18 and later the engine's
+  `setBackgroundNotificationEnabled:` only ever brings it forward. Measured
+  on the iPad simulator, 11 December 2026: the guest's
+  `applicationState` stayed active in the window and went to background
+  after close. A Picture in Picture window has a scene of its own, whose
+  "did enter background" as it closes must not hide the return button
+  (`GuestStage`). Opened full screen, a guest is Harbor's own process, an
   installed app, and gets Picture in Picture from iOS like any app: on
   request and when leaving it, measured on the iPad simulator (iPhone
   simulators have none). So the Library can mark an app to always open

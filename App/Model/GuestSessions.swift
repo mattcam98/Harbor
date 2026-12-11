@@ -38,6 +38,11 @@ final class GuestSessions {
     /// thousandths of a second; this leaves a wide margin.
     private static let startSpacing = Duration.milliseconds(1500)
     @ObservationIgnored private let stage = GuestStage()
+    @ObservationIgnored private let pictureInPicture = HarborPictureInPicture.shared
+    /// Checks, while a guest is on screen, whether it plays sound.
+    @ObservationIgnored private var listening: Timer?
+    /// The guest Picture in Picture took off the screen.
+    @ObservationIgnored private var inPictureInPicture: String?
 
     /// Whether this copy of Harbor can run guests beside itself at all.
     static var isAvailable: Bool { HarborGuestSceneController.isAvailable }
@@ -45,6 +50,72 @@ final class GuestSessions {
     init() {
         stage.onReturn = { [weak self] in self?.showHarbor() }
         stage.menu = { [weak self] in self?.handleMenu() ?? [] }
+
+        // Picture in Picture holds the guest's view: Harbor's own interface
+        // shows meanwhile.
+        pictureInPicture.onStarted = { [weak self] guest in
+            guard let self, let id = self.id(of: guest), self.visible == id else { return }
+            self.inPictureInPicture = id
+            self.visible = nil
+            self.followVisibleGuest()
+            self.stage.show(nil, animated: false)
+        }
+        pictureInPicture.onRestore = { [weak self] guest in
+            guard let self, let id = self.id(of: guest) else { return }
+            self.show(id)
+        }
+        // Closed, or it never started: the guest is where it was, as a video
+        // app is after its own Picture in Picture is closed.
+        pictureInPicture.onStopped = { [weak self] _ in
+            guard let self else { return }
+            let id = self.inPictureInPicture
+            self.inPictureInPicture = nil
+            if let id, self.visible == nil, self.controllers[id] != nil {
+                self.show(id, quietly: true)
+            } else {
+                self.preparePictureInPicture()
+            }
+        }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.cameBack() }
+        }
+    }
+
+    private func id(of controller: HarborGuestSceneController) -> String? {
+        controllers.first { $0.value === controller }?.key
+    }
+
+    /// Back in Harbor. A Picture in Picture that started when Harbor left
+    /// ends, and its app is on screen again, as a video app's own does.
+    private func cameBack() {
+        if pictureInPicture.startedAutomatically, let guest = pictureInPicture.guest, let id = id(of: guest) {
+            show(id)
+        }
+        preparePictureInPicture()
+    }
+
+    /// The guest on screen goes into Picture in Picture by itself when Harbor
+    /// leaves the screen, while it plays, as a video app's own would. It says
+    /// whether it plays (`GuestFixes/PlayingReport.m`): Harbor's own audio
+    /// session counts its sound as Harbor's. Checked every second and a half
+    /// while a guest is on screen.
+    private func preparePictureInPicture() {
+        guard HarborPictureInPicture.isSupported else { return }
+        let controller = visible.flatMap { controllers[$0] }
+        pictureInPicture.prepare(for: controller, automatically: controller?.guestIsPlaying ?? false)
+        if controller == nil {
+            listening?.invalidate()
+            listening = nil
+        } else if listening == nil {
+            listening = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, UIApplication.shared.applicationState == .active else { return }
+                    self.preparePictureInPicture()
+                }
+            }
+        }
     }
 
     func isRunning(_ guest: GuestApp) -> Bool {
@@ -93,13 +164,20 @@ final class GuestSessions {
         }
     }
 
-    func show(_ id: String, fromHomeScreen: Bool = false) {
+    /// - Parameter quietly: no fade, and the way back to Harbor is offered
+    ///   when Harbor comes back, not now.
+    func show(_ id: String, fromHomeScreen: Bool = false, quietly: Bool = false) {
         guard let controller = controllers[id], let session = running.first(where: { $0.id == id }) else { return }
+        // Its view comes back from Picture in Picture.
+        if pictureInPicture.guest === controller {
+            pictureInPicture.stop()
+        }
         visible = id
         followVisibleGuest()
+        preparePictureInPicture()
         // From the Home Screen, Harbor's interface is already covered by the
         // picture a guest starts with: there is nothing to fade in from.
-        stage.show(controller, offerReturn: !fromHomeScreen, animated: !fromHomeScreen)
+        stage.show(controller, offerReturn: !fromHomeScreen && !quietly, animated: !fromHomeScreen && !quietly)
         onShown?(session)
     }
 
@@ -107,6 +185,7 @@ final class GuestSessions {
     func showHarbor() {
         visible = nil
         followVisibleGuest()
+        preparePictureInPicture()
         stage.show(nil)
     }
 
@@ -129,6 +208,9 @@ final class GuestSessions {
 
     private func ended(_ id: String) {
         guard let controller = controllers.removeValue(forKey: id) else { return }
+        if pictureInPicture.guest === controller {
+            pictureInPicture.stop()
+        }
         running.removeAll { $0.id == id }
         if visible == id {
             visible = nil
@@ -157,6 +239,11 @@ final class GuestSessions {
                     self?.show(session.id)
                 }
             }))
+        }
+        if HarborPictureInPicture.isSupported, let id = visible, let controller = controllers[id] {
+            items.append(UIAction(title: "Picture in Picture", image: UIImage(systemName: "pip.enter")) { [weak self] _ in
+                self?.pictureInPicture.start(controller)
+            })
         }
         if let current = running.first(where: { $0.id == visible }) {
             items.append(UIAction(

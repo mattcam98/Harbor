@@ -9,6 +9,36 @@
 
 @import UIKit;
 @import Security;
+@import AVFoundation;
+
+// Beside Harbor (in LiveProcess, which sets LP_HOME_PATH), the scene guest
+// plays a second of silence over and over through AVPlayer, as a video app
+// plays: Harbor then gets it ready for Picture in Picture when Harbor leaves
+// the screen (GuestFixes/PlayingReport.m). Not full screen, where it would
+// keep Harbor's own process from being handed back (GuestFixes/HandBack.m).
+static AVQueuePlayer *GuestPlayer;
+static AVPlayerLooper *GuestLooper;
+
+static void GuestPlaySilenceBesideHarbor(void) {
+    if (!getenv("LP_HOME_PATH")) return;
+    // A WAV file: 8000 samples of 16-bit silence.
+    uint32_t samples = 8000, dataSize = samples * 2;
+    NSMutableData *wav = [NSMutableData data];
+    void (^u32)(uint32_t) = ^(uint32_t v) { [wav appendBytes:&v length:4]; };
+    void (^u16)(uint16_t) = ^(uint16_t v) { [wav appendBytes:&v length:2]; };
+    [wav appendBytes:"RIFF" length:4]; u32(36 + dataSize); [wav appendBytes:"WAVE" length:4];
+    [wav appendBytes:"fmt " length:4]; u32(16); u16(1); u16(1); u32(8000); u32(16000); u16(2); u16(16);
+    [wav appendBytes:"data" length:4]; u32(dataSize);
+    [wav increaseLengthBy:dataSize];
+    NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"silence.wav"]];
+    [wav writeToURL:url atomically:YES];
+
+    [AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryPlayback error:nil];
+    [AVAudioSession.sharedInstance setActive:YES error:nil];
+    GuestPlayer = [AVQueuePlayer new];
+    GuestLooper = [AVPlayerLooper playerLooperWithPlayer:GuestPlayer templateItem:[AVPlayerItem playerItemWithURL:url]];
+    [GuestPlayer play];
+}
 
 // Whether this process can see Harbor's own secrets, which a guest must
 // not. Asks for the items' attributes only, never their contents, and
@@ -126,6 +156,9 @@ static UIViewController *MakeRootController(void) {
                      atomically:YES encoding:NSUTF8StringEncoding error:nil];
     });
 
+#if !LEGACY_LIFECYCLE
+    GuestPlaySilenceBesideHarbor();
+#endif
 #if LEGACY_LIFECYCLE
     // As older apps do: the status bar is hidden while the app launches
     // (UIStatusBarHidden, with UIViewControllerBasedStatusBarAppearance

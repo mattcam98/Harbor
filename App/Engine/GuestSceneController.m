@@ -1,6 +1,7 @@
 #import "GuestSceneController.h"
 
 @import ObjectiveC;
+@import AVKit;
 #import <objc/message.h>
 #import "AppSceneViewController.h"
 #import "utils.h"
@@ -61,6 +62,12 @@ UIEdgeInsets LCUIEdgeInsetsRotateToOrientation(UIEdgeInsets insets, UIInterfaceO
 static __weak HarborGuestSceneController *HarborOnScreen;
 
 @implementation HarborGuestSceneController
+
+- (BOOL)guestIsPlaying {
+    int pid = self.scene.pid;
+    if (pid <= 0) return NO;
+    return [NSUserDefaults.lcSharedDefaults boolForKey:[NSString stringWithFormat:@"HarborPlaying.%d", pid]];
+}
 
 + (HarborGuestSceneController *)onScreen {
     return HarborOnScreen;
@@ -417,3 +424,177 @@ void HarborUpdateSystemAppearance(UIViewController *root) {
     [root setNeedsUpdateOfHomeIndicatorAutoHidden];
     [root setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
 }
+
+#pragma mark - Picture in Picture
+
+@interface HarborPictureInPicture () <AVPictureInPictureControllerDelegate>
+@property (nonatomic, readwrite, weak) HarborGuestSceneController *guest;
+@property (nonatomic, readwrite) BOOL startedAutomatically;
+@end
+
+@implementation HarborPictureInPicture {
+    AVPictureInPictureController *_controller;
+    AVPictureInPictureVideoCallViewController *_window;
+    /// Holds the guest's view in the window, scaled to fit it.
+    UIView *_holder;
+    __weak HarborGuestSceneController *_prepared;
+    BOOL _requested;
+    BOOL _observing;
+}
+
++ (HarborPictureInPicture *)shared {
+    static HarborPictureInPicture *shared;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        shared = [HarborPictureInPicture new];
+    });
+    return shared;
+}
+
++ (BOOL)isSupported {
+    return AVPictureInPictureController.isPictureInPictureSupported;
+}
+
+- (void)prepareFor:(HarborGuestSceneController *)guest automatically:(BOOL)automatically {
+    if (!HarborPictureInPicture.isSupported || self.guest) return;
+    if (!guest) {
+        _controller.canStartPictureInPictureAutomaticallyFromInline = NO;
+        return;
+    }
+    if (guest != _prepared || !_controller) [self buildFor:guest];
+    _controller.canStartPictureInPictureAutomaticallyFromInline = automatically;
+}
+
+- (void)start:(HarborGuestSceneController *)guest {
+    if (!HarborPictureInPicture.isSupported || self.guest) return;
+    _requested = YES;
+    if (guest != _prepared || !_controller) [self buildFor:guest];
+    AVPictureInPictureController *controller = _controller;
+    // As LiveContainer does: a moment after it is made, or it may not start.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [controller startPictureInPicture];
+    });
+}
+
+- (void)stop {
+    [_controller stopPictureInPicture];
+}
+
+- (void)buildFor:(HarborGuestSceneController *)guest {
+    // Picture in Picture needs an audio session that plays. Mixed with
+    // others, so it never stops the guest's sound, which comes from the
+    // guest's own process.
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    [session setCategory:AVAudioSessionCategoryPlayback
+                    mode:AVAudioSessionModeDefault
+                 options:AVAudioSessionCategoryOptionMixWithOthers
+                   error:nil];
+    [session setActive:YES error:nil];
+
+    _window = [AVPictureInPictureVideoCallViewController new];
+    _window.preferredContentSize = guest.view.bounds.size;
+    _holder = [[UIView alloc] initWithFrame:_window.view.bounds];
+    _holder.layer.anchorPoint = CGPointZero;
+    _holder.layer.position = CGPointZero;
+    [_window.view addSubview:_holder];
+
+    AVPictureInPictureControllerContentSource *source =
+        [[AVPictureInPictureControllerContentSource alloc] initWithActiveVideoCallSourceView:guest.view
+                                                                       contentViewController:_window];
+    _controller = [[AVPictureInPictureController alloc] initWithContentSource:source];
+    _controller.delegate = self;
+    // Only the buttons to close it and go back: there is no player for the
+    // others to work.
+    if ([_controller respondsToSelector:NSSelectorFromString(@"setControlsStyle:")]) {
+        [_controller setValue:@1 forKey:@"controlsStyle"];
+    }
+    _prepared = guest;
+}
+
+- (void)pictureInPictureControllerWillStartPictureInPicture:(AVPictureInPictureController *)controller {
+    HarborGuestSceneController *guest = _prepared;
+    AppSceneViewController *scene = guest.scene;
+    self.startedAutomatically = !_requested;
+    _requested = NO;
+    if (!scene.contentView) return;
+    self.guest = guest;
+
+    CGSize size = scene.view.bounds.size;
+    _holder.transform = CGAffineTransformIdentity;
+    _holder.frame = CGRectMake(0, 0, size.width, size.height);
+    _window.additionalSafeAreaInsets = scene.view.safeAreaInsets;
+    _window.preferredContentSize = size;
+    [_holder addSubview:scene.contentView];
+    if (!_observing) {
+        [_window.view.layer addObserver:self forKeyPath:@"bounds" options:NSKeyValueObservingOptionNew context:NULL];
+        _observing = YES;
+    }
+    // Kept in the foreground, so it plays on while Harbor is away.
+    [scene setBackgroundNotificationEnabled:false];
+    scene.shouldIgnoreSceneUpdates = YES;
+    if (self.onStarted) self.onStarted(guest);
+}
+
+- (void)pictureInPictureController:(AVPictureInPictureController *)controller
+    failedToStartPictureInPictureWithError:(NSError *)error {
+    NSLog(@"Harbor: Picture in Picture did not start: %@", error);
+    _requested = NO;
+    // It may fail after it said it would start: the guest's view goes back.
+    [self putBack];
+}
+
+- (void)pictureInPictureControllerWillStopPictureInPicture:(AVPictureInPictureController *)controller {
+    self.guest.scene.shouldIgnoreSceneUpdates = NO;
+}
+
+- (void)pictureInPictureController:(AVPictureInPictureController *)controller
+    restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL))completion {
+    HarborGuestSceneController *guest = self.guest;
+    if (guest && self.onRestore) self.onRestore(guest);
+    completion(YES);
+}
+
+- (void)pictureInPictureControllerDidStopPictureInPicture:(AVPictureInPictureController *)controller {
+    [self putBack];
+}
+
+/// Returns the guest's view to its own place, and the guest to Harbor's
+/// state: in the background if Harbor is, as after the close button.
+- (void)putBack {
+    HarborGuestSceneController *guest = self.guest;
+    if (!guest) return;
+    AppSceneViewController *scene = guest.scene;
+    scene.shouldIgnoreSceneUpdates = NO;
+    if (_observing) {
+        [_window.view.layer removeObserver:self forKeyPath:@"bounds"];
+        _observing = NO;
+    }
+    _holder.transform = CGAffineTransformIdentity;
+    if (scene.contentView) {
+        scene.contentView.frame = CGRectMake(0, 0, scene.view.bounds.size.width, scene.view.bounds.size.height);
+        [scene.view insertSubview:scene.contentView atIndex:0];
+        [scene setBackgroundNotificationEnabled:true];
+        // Since iOS 18 the engine's call above only ever brings the guest to
+        // the foreground; its scene otherwise follows Harbor's.
+        if (scene.usesHostingControllerAPI && UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) {
+            [scene.presenter.scene updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
+                settings.foreground = NO;
+            }];
+        }
+    }
+    self.guest = nil;
+    if (guest && self.onStopped) self.onStopped(guest);
+}
+
+/// The window was resized: the guest's view is scaled to fill it.
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    AppSceneViewController *scene = self.guest.scene;
+    CGSize content = scene.contentView.bounds.size;
+    if (content.width <= 0 || content.height <= 0) return;
+    CGRect bounds = [change[NSKeyValueChangeNewKey] CGRectValue];
+    CGFloat scale = scene.usesHostingControllerAPI && scene.scaleRatio > 0 ? scene.scaleRatio : 1;
+    _holder.transform = CGAffineTransformMakeScale(bounds.size.width / content.width / scale,
+                                                   bounds.size.height / content.height / scale);
+}
+
+@end

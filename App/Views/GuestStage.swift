@@ -49,11 +49,18 @@ final class GuestStage {
                 self.container.handle.wake(after: .milliseconds(400))
             }
         })
-        // Not in the picture iOS keeps for the app switcher.
+        // Not in the picture iOS keeps for the app switcher. Only for
+        // Harbor's own window: Picture in Picture has a scene of its own,
+        // which goes to the background when it closes.
         observers.append(center.addObserver(
             forName: UIScene.didEnterBackgroundNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.container.handle.dismiss() }
+        ) { [weak self] note in
+            let sent = ObjectIdentifier(note.object as AnyObject? ?? NSNull())
+            MainActor.assumeIsolated {
+                guard let self, let scene = self.container.view.window?.windowScene,
+                      sent == ObjectIdentifier(scene) else { return }
+                self.container.handle.dismiss()
+            }
         })
     }
 
