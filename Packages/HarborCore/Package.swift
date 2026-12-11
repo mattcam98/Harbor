@@ -18,10 +18,7 @@ let package = Package(
         ),
         .testTarget(
             name: "HarborCoreTests",
-            dependencies: [
-                "HarborCore",
-                .product(name: "Crypto", package: "swift-crypto"),
-            ]
+            dependencies: ["HarborCore"]
         ),
     ],
     swiftLanguageModes: [.v6]

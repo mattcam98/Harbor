@@ -67,7 +67,7 @@ what is really one app.
 | Two UIs (UIKit + SwiftUI), CoreData model, GCD operation chains | One SwiftUI app, Observation, SwiftData, structured concurrency (Swift 6 strict) |
 | Ad-hoc secret storage | `SecretStore` with one policy (section 4) |
 | URL-scheme interop between apps | Typed deep-link router with a confirmation policy |
-| "Verify if a hash happens to be present" | Mandatory verification with pinned digests and signed manifests |
+| "Verify if a hash happens to be present" | A digest is required from verified sources; an unverified source is labelled and each install from it is confirmed |
 | Silent-audio / location keep-alive | BGTaskScheduler + App Intents + notifications (section 5) |
 | iloader's general-purpose UI | A setup tool that does two jobs only |
 
@@ -275,13 +275,13 @@ Each row is a finding from the reverse-engineering pass and what replaces it.
 | Certificate export URL logged with p12 and password | Secrets are wrapped in a type that cannot be printed |
 | `CodeSignKit.PKCS12Builder` (behind SideSign's `KeyStore.exportP12`) ignores its password: every "password-protected" .p12 it writes holds the private key unencrypted. Found by a Harbor test, confirmed in the source | Harbor never writes a .p12. Certificate and key are separate secret-store items. Any future export must use a real PKCS#12 encryptor |
 | Pairing file kept in Documents with file sharing enabled | Stored through `SecretStore`; file sharing off |
-| ADI library zip: hash mismatch is logged, extraction proceeds | Mismatch is a hard failure; digest pinned in a signed manifest |
+| ADI library zip: hash mismatch is logged, extraction proceeds | Harbor no longer downloads these libraries; it uses anisette servers (section 8) |
 | Source downloads: SHA-256 checked only if supplied; dependencies unverified | Digest required for every artifact from a verified source; unverified sources are labelled and need confirmation per install |
 | SideSign's zip extractor joins entry names onto the destination unchecked, so `../x` is written outside it | Every archive, IPAs included, goes through `SafeArchive`: entry names and unpacked size are checked before anything is written |
 | The hash published with the anisette library archive (`zzz.haus/oda.json`, key `s`) does not match the archive under any obvious reading, so SideStore's check fails on every run and extraction proceeds | Harbor ignores the published hash and pins the SHA-256 of the archive itself, as served on 13 October 2026. This is trust on first use: there is no authoritative hash to compare with. The per-library hashes are recorded in `LiveAppleProbeTests` for checking against a copy from Apple's own app. The app no longer uses these libraries (section 8) |
 | LiveContainer's executable patcher (`LCPatchExecSlice`) reads and writes through raw pointers with no bounds checks, on files that come from arbitrary apps. When tweaks are switched on for an app it earlier parked, it copies a 43-character path into a 24-byte field and writes past the load command. Confirmed by running the original in CI | `GuestExecutable` is a bounds-checked Swift port, compared byte for byte with the original in CI on a real iOS executable and on cramped layouts. A parked slot is always created at full size, and one that is too small is reported, not overrun |
 | App Transport Security disabled globally | Enabled; local-network exception only for user-added JIT servers |
-| iloader: IPAs downloaded with no verification | Setup tool installs only an IPA whose digest matches a signed release manifest |
+| iloader: IPAs downloaded with no verification | The setup tool downloads nothing: it installs the IPA named with `--ipa`, which the user built or chose |
 | iloader: pairing file sent to any app whose display name matches | Matched by bundle identifier |
 | iloader: selecting a device silently enables Wi-Fi debugging | Explicit step, explained, reversible |
 | LiveContainer CI runs an unpinned `dylibify` and embeds an unpinned nightly | Not needed after D1; all remaining dependencies pinned by commit or digest |
@@ -353,7 +353,7 @@ guest. D4 is the boundary for credentials. Only install apps you trust.
 ```
 Packages/
   HarborCore/        pure Swift, no Apple-only frameworks     (phase 1)
-    Verification     digests, signed manifests
+    Verification     digests, archive policy
     Secrets          SecretStore protocol, Redacted, policy
     Pairing          pairing record parsing and validation
     DeepLinks        typed routes + confirmation policy

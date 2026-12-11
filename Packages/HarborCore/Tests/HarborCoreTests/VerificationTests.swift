@@ -1,4 +1,3 @@
-import Crypto
 import Foundation
 import Testing
 
@@ -79,84 +78,6 @@ import Testing
         #expect(throws: VerificationError.digestMismatch(expected: other, actual: digest)) {
             try ArtifactVerifier.verify(
                 fileAt: file.url, against: ArtifactExpectation(sha256: other), policy: .required)
-        }
-    }
-}
-
-@Suite struct SignedManifestTests {
-    let key = Curve25519.Signing.PrivateKey()
-    var trusted: TrustedKeys { TrustedKeys(["release": key.publicKey.rawRepresentation]) }
-
-    let manifest = ReleaseManifest(
-        version: "1.0.0",
-        artifacts: [
-            "Harbor.ipa": .init(
-                url: URL(string: "https://example.com/Harbor.ipa")!,
-                sha256: ContentDigest(hashing: Data("ipa".utf8)),
-                size: 3
-            )
-        ]
-    )
-
-    func envelope(payload: Data, signedWith signer: Curve25519.Signing.PrivateKey, keyID: String = "release") throws -> Data {
-        let signature = try signer.signature(for: payload)
-        return try JSONSerialization.data(withJSONObject: [
-            "keyID": keyID,
-            "payload": payload.base64EncodedString(),
-            "signature": signature.base64EncodedString(),
-        ])
-    }
-
-    @Test func opensAValidManifest() throws {
-        let payload = try JSONEncoder().encode(manifest)
-        let opened = try SignedManifest.open(
-            ReleaseManifest.self, from: envelope(payload: payload, signedWith: key), trustedKeys: trusted)
-        #expect(opened == manifest)
-        #expect(opened.artifacts["Harbor.ipa"]?.expectation.size == 3)
-    }
-
-    @Test func rejectsATamperedPayload() throws {
-        let payload = try JSONEncoder().encode(manifest)
-        let signature = try key.signature(for: payload)
-        let tampered = Data(String(decoding: payload, as: UTF8.self)
-            .replacingOccurrences(of: "1.0.0", with: "9.9.9").utf8)
-        let envelope = try JSONSerialization.data(withJSONObject: [
-            "keyID": "release",
-            "payload": tampered.base64EncodedString(),
-            "signature": signature.base64EncodedString(),
-        ])
-        #expect(throws: SignedManifestError.invalidSignature) {
-            try SignedManifest.open(envelope, trustedKeys: trusted)
-        }
-    }
-
-    @Test func rejectsAnotherSignersKey() throws {
-        let payload = try JSONEncoder().encode(manifest)
-        let stranger = Curve25519.Signing.PrivateKey()
-        #expect(throws: SignedManifestError.invalidSignature) {
-            try SignedManifest.open(envelope(payload: payload, signedWith: stranger), trustedKeys: trusted)
-        }
-    }
-
-    @Test func rejectsAnUnknownKeyIdentifier() throws {
-        let payload = try JSONEncoder().encode(manifest)
-        #expect(throws: SignedManifestError.untrustedKey("someone")) {
-            try SignedManifest.open(
-                envelope(payload: payload, signedWith: key, keyID: "someone"), trustedKeys: trusted)
-        }
-    }
-
-    @Test func rejectsGarbage() {
-        #expect(throws: SignedManifestError.malformedEnvelope) {
-            try SignedManifest.open(Data("not json".utf8), trustedKeys: trusted)
-        }
-    }
-
-    @Test func reportsAPayloadOfTheWrongShape() throws {
-        let payload = Data(#"{"unexpected":true}"#.utf8)
-        #expect(throws: SignedManifestError.malformedPayload) {
-            try SignedManifest.open(
-                ReleaseManifest.self, from: envelope(payload: payload, signedWith: key), trustedKeys: trusted)
         }
     }
 }
