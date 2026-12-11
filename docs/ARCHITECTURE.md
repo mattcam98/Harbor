@@ -228,8 +228,13 @@ beside Harbor, Harbor is its host and has to pass them on:
   as LiveContainer's PiPManager does (`HarborPictureInPicture` in
   `App/Engine/GuestSceneController.m`): a video call's Picture in Picture
   window (AVPictureInPictureVideoCallViewController), with the guest's
-  whole view moved into it and scaled, the guest kept in the foreground,
-  and only the close and expand buttons. It starts by itself when Harbor
+  view moved into it, the guest kept in the foreground, and only the close
+  and expand buttons. The window shows the guest's video, cropped to it
+  and in its shape, where the guest reports one (the largest
+  AVPlayerLayer, its `videoRect`, or AVSampleBufferDisplayLayer showing,
+  from `GuestFixes/PlayingReport.m`), else the whole guest. The guest keeps
+  its own safe area in the window: given the window's, it laid out again
+  and its video moved from where it said. It starts by itself when Harbor
   leaves the screen while the guest on screen plays. Harbor cannot hear
   that itself: its audio session counts the extension's sound as Harbor's
   own, so `isOtherAudioPlaying` stayed NO. The guest says so instead

@@ -76,6 +76,17 @@ static NSString *KeychainLine(void) {
 @interface GuestRootController : UIViewController
 @end
 
+// Where the player's picture goes: a black 16:9 strip at the top, which
+// Harbor's Picture in Picture window should show alone.
+@interface GuestVideoView : UIView
+@end
+
+@implementation GuestVideoView
++ (Class)layerClass {
+    return AVPlayerLayer.class;
+}
+@end
+
 @implementation GuestRootController
 - (UIStatusBarStyle)preferredStatusBarStyle {
     return UIStatusBarStyleLightContent;
@@ -97,6 +108,28 @@ static UIViewController *MakeRootController(void) {
     label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle1];
     label.translatesAutoresizingMaskIntoConstraints = NO;
     [controller.view addSubview:label];
+
+    if (GuestPlayer) {
+        GuestVideoView *video = [GuestVideoView new];
+        video.backgroundColor = UIColor.blackColor;
+        ((AVPlayerLayer *)video.layer).player = GuestPlayer;
+        video.translatesAutoresizingMaskIntoConstraints = NO;
+        UILabel *caption = [UILabel new];
+        caption.text = @"Video";
+        caption.textColor = UIColor.whiteColor;
+        caption.font = [UIFont preferredFontForTextStyle:UIFontTextStyleLargeTitle];
+        caption.translatesAutoresizingMaskIntoConstraints = NO;
+        [video addSubview:caption];
+        [controller.view addSubview:video];
+        [NSLayoutConstraint activateConstraints:@[
+            [video.topAnchor constraintEqualToAnchor:controller.view.safeAreaLayoutGuide.topAnchor],
+            [video.leadingAnchor constraintEqualToAnchor:controller.view.leadingAnchor],
+            [video.trailingAnchor constraintEqualToAnchor:controller.view.trailingAnchor],
+            [video.heightAnchor constraintEqualToAnchor:video.widthAnchor multiplier:9.0 / 16.0],
+            [caption.centerXAnchor constraintEqualToAnchor:video.centerXAnchor],
+            [caption.centerYAnchor constraintEqualToAnchor:video.centerYAnchor],
+        ]];
+    }
     [NSLayoutConstraint activateConstraints:@[
         [label.centerXAnchor constraintEqualToAnchor:controller.view.centerXAnchor],
         [label.centerYAnchor constraintEqualToAnchor:controller.view.centerYAnchor],

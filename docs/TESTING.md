@@ -51,8 +51,8 @@ Settings › This iPhone says Connected.
    screens in between and without the "‹ Harbor" button. With Harbor already
    open on another app, the icon switches to this one.
 6. Play a video in an app inside Harbor (YouTube, say) and go to the Home
-   Screen. Expected: a Picture in Picture window with the whole app in it,
-   still playing. Its expand button returns to Harbor on that app; its
+   Screen. Expected: a Picture in Picture window with just the video in it,
+   in its shape, still playing. Its expand button returns to Harbor on that app; its
    close button stops the window, and Harbor's icon then opens the app as
    you left it. With nothing playing, going Home shows no window. Touch
    and hold "‹ Harbor" › Picture in Picture starts one by hand.

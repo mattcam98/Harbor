@@ -78,11 +78,11 @@ another open app or close this one. iOS treats an app inside Harbor as part
 of Harbor, so it shares Harbor's card in the app switcher.
 
 When you leave Harbor while the app on screen is playing a video or sound,
-Harbor puts the whole app in a Picture in Picture window, as LiveContainer
-does, and it keeps playing. Expand it to go back to the app. It is the
-app's whole screen, not just its video, and has no play or skip buttons:
-use the app's own. "Picture in Picture" in the "‹ Harbor" button's menu
-starts one by hand.
+Harbor puts it in a Picture in Picture window, as LiveContainer does, and
+it keeps playing. The window shows the app's video, in its shape, or the
+whole app when it plays sound only. Expand it to go back to the app. It has
+no play or skip buttons: use the app's own. "Picture in Picture" in the
+"‹ Harbor" button's menu starts one by hand.
 
 For an app's own Picture in Picture, with just the video, touch and hold
 the app in the Library and turn on **Always Open Full Screen**. Harbor then

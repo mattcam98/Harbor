@@ -69,6 +69,15 @@ static __weak HarborGuestSceneController *HarborOnScreen;
     return [NSUserDefaults.lcSharedDefaults boolForKey:[NSString stringWithFormat:@"HarborPlaying.%d", pid]];
 }
 
+- (CGRect)guestVideoFrame {
+    int pid = self.scene.pid;
+    if (pid <= 0) return CGRectNull;
+    NSString *frame = [NSUserDefaults.lcSharedDefaults stringForKey:[NSString stringWithFormat:@"HarborVideoFrame.%d", pid]];
+    if (!frame) return CGRectNull;
+    CGRect rect = CGRectFromString(frame);
+    return rect.size.width > 0 && rect.size.height > 0 ? rect : CGRectNull;
+}
+
 + (HarborGuestSceneController *)onScreen {
     return HarborOnScreen;
 }
@@ -437,6 +446,8 @@ void HarborUpdateSystemAppearance(UIViewController *root) {
     AVPictureInPictureVideoCallViewController *_window;
     /// Holds the guest's view in the window, scaled to fit it.
     UIView *_holder;
+    /// The part of the guest's view the window shows: its video, or all.
+    CGRect _shown;
     __weak HarborGuestSceneController *_prepared;
     BOOL _requested;
     BOOL _observing;
@@ -462,13 +473,24 @@ void HarborUpdateSystemAppearance(UIViewController *root) {
         return;
     }
     if (guest != _prepared || !_controller) [self buildFor:guest];
+    // The window takes this shape when it opens: the video's, if it plays.
+    _window.preferredContentSize = [self partToShowOf:guest].size;
     _controller.canStartPictureInPictureAutomaticallyFromInline = automatically;
+}
+
+/// The guest's video, or all of it when it shows none.
+- (CGRect)partToShowOf:(HarborGuestSceneController *)guest {
+    CGSize size = guest.scene.view.bounds.size;
+    CGRect all = CGRectMake(0, 0, size.width, size.height);
+    CGRect video = CGRectIntersection(guest.guestVideoFrame, all);
+    return CGRectIsNull(video) || video.size.width < 1 || video.size.height < 1 ? all : video;
 }
 
 - (void)start:(HarborGuestSceneController *)guest {
     if (!HarborPictureInPicture.isSupported || self.guest) return;
     _requested = YES;
     if (guest != _prepared || !_controller) [self buildFor:guest];
+    _window.preferredContentSize = [self partToShowOf:guest].size;
     AVPictureInPictureController *controller = _controller;
     // As LiveContainer does: a moment after it is made, or it may not start.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -497,6 +519,8 @@ void HarborUpdateSystemAppearance(UIViewController *root) {
     _holder.layer.anchorPoint = CGPointZero;
     _holder.layer.position = CGPointZero;
     [_window.view addSubview:_holder];
+    // Only the part shown: the rest of the guest is cut off.
+    _window.view.clipsToBounds = YES;
 
     AVPictureInPictureControllerContentSource *source =
         [[AVPictureInPictureControllerContentSource alloc] initWithActiveVideoCallSourceView:guest.view
@@ -520,13 +544,17 @@ void HarborUpdateSystemAppearance(UIViewController *root) {
     self.guest = guest;
 
     CGSize size = scene.view.bounds.size;
+    _shown = [self partToShowOf:guest];
     _holder.transform = CGAffineTransformIdentity;
     _holder.frame = CGRectMake(0, 0, size.width, size.height);
+    // The guest is given the window's safe area: it keeps its own, so it
+    // lays out as it was, and its video stays where it said.
     _window.additionalSafeAreaInsets = scene.view.safeAreaInsets;
-    _window.preferredContentSize = size;
+    _window.preferredContentSize = _shown.size;
     [_holder addSubview:scene.contentView];
     if (!_observing) {
-        [_window.view.layer addObserver:self forKeyPath:@"bounds" options:NSKeyValueObservingOptionNew context:NULL];
+        [_window.view.layer addObserver:self forKeyPath:@"bounds"
+                                options:NSKeyValueObservingOptionInitial | NSKeyValueObservingOptionNew context:NULL];
         _observing = YES;
     }
     // Kept in the foreground, so it plays on while Harbor is away.
@@ -586,15 +614,18 @@ void HarborUpdateSystemAppearance(UIViewController *root) {
     if (guest && self.onStopped) self.onStopped(guest);
 }
 
-/// The window was resized: the guest's view is scaled to fill it.
+/// The window was resized: the part shown is scaled to fill it.
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
     AppSceneViewController *scene = self.guest.scene;
-    CGSize content = scene.contentView.bounds.size;
-    if (content.width <= 0 || content.height <= 0) return;
+    CGRect shown = _shown;
+    if (shown.size.width <= 0 || shown.size.height <= 0) return;
     CGRect bounds = [change[NSKeyValueChangeNewKey] CGRectValue];
-    CGFloat scale = scene.usesHostingControllerAPI && scene.scaleRatio > 0 ? scene.scaleRatio : 1;
-    _holder.transform = CGAffineTransformMakeScale(bounds.size.width / content.width / scale,
-                                                   bounds.size.height / content.height / scale);
+    CGFloat ratio = scene.usesHostingControllerAPI && scene.scaleRatio > 0 ? scene.scaleRatio : 1;
+    CGFloat x = bounds.size.width / shown.size.width / ratio;
+    CGFloat y = bounds.size.height / shown.size.height / ratio;
+    // Scaled about the top left corner, then moved so the part shown
+    // starts there.
+    _holder.transform = CGAffineTransformMake(x, 0, 0, y, -shown.origin.x * x * ratio, -shown.origin.y * y * ratio);
 }
 
 @end

@@ -13,9 +13,16 @@
 // than 0, or any AVSampleBufferRenderSynchronizer, which YouTube's own
 // player plays through. Written to the app group, under this process's ID,
 // when that changes; Harbor reads it there.
+//
+// While it plays, it also says where its video is: the frame, in its
+// window, of the largest video layer on screen (AVPlayerLayer, the part
+// that holds the picture; AVSampleBufferDisplayLayer, as YouTube's player
+// uses). Harbor's Picture in Picture window then shows that part only, in
+// the video's shape, rather than the whole app.
 
 #import <AVFoundation/AVFoundation.h>
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 
@@ -35,6 +42,56 @@ static NSString *HarborPlayingKey(void) {
     return [NSString stringWithFormat:@"HarborPlaying.%d", NSProcessInfo.processInfo.processIdentifier];
 }
 
+static NSString *HarborVideoFrameKey(void) {
+    return [NSString stringWithFormat:@"HarborVideoFrame.%d", NSProcessInfo.processInfo.processIdentifier];
+}
+
+static NSString *HarborReportedVideoFrame;
+
+/// The largest video layer under `layer` that shows, in `window`'s
+/// coordinates, if larger than `best`.
+static void HarborFindVideo(CALayer *layer, CALayer *windowLayer, CGRect *best) {
+    if (layer.hidden || layer.opacity < 0.01) return;
+    if ([layer isKindOfClass:AVPlayerLayer.class] || [layer isKindOfClass:AVSampleBufferDisplayLayer.class]) {
+        CGRect rect = layer.bounds;
+        if ([layer isKindOfClass:AVPlayerLayer.class]) {
+            // Without the bars around a picture of another shape.
+            CGRect video = ((AVPlayerLayer *)layer).videoRect;
+            if (video.size.width > 1 && video.size.height > 1) rect = video;
+        }
+        rect = CGRectIntersection([layer convertRect:rect toLayer:windowLayer], windowLayer.bounds);
+        if (!CGRectIsNull(rect) && rect.size.width * rect.size.height > best->size.width * best->size.height) {
+            *best = rect;
+        }
+        return;
+    }
+    for (CALayer *sublayer in layer.sublayers) {
+        HarborFindVideo(sublayer, windowLayer, best);
+    }
+}
+
+static void HarborReportVideoFrame(BOOL playing) {
+    CGRect best = CGRectZero;
+    if (playing) {
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class]) continue;
+            for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                if (window.hidden) continue;
+                HarborFindVideo(window.layer, window.layer, &best);
+            }
+        }
+    }
+    // Too small to be worth showing alone: a preview, or nothing.
+    NSString *frame = best.size.width >= 80 && best.size.height >= 45 ? NSStringFromCGRect(CGRectIntegral(best)) : nil;
+    if (frame == HarborReportedVideoFrame || [frame isEqualToString:HarborReportedVideoFrame]) return;
+    HarborReportedVideoFrame = frame;
+    if (frame) {
+        [NSUserDefaults.lcSharedDefaults setObject:frame forKey:HarborVideoFrameKey()];
+    } else {
+        [NSUserDefaults.lcSharedDefaults removeObjectForKey:HarborVideoFrameKey()];
+    }
+}
+
 static void HarborCheckPlaying(void) {
     HarborCheckScheduled = NO;
     BOOL playing = NO;
@@ -44,6 +101,7 @@ static void HarborCheckPlaying(void) {
             break;
         }
     }
+    HarborReportVideoFrame(playing);
     if (playing == HarborReportedPlaying) return;
     HarborReportedPlaying = playing;
     [NSUserDefaults.lcSharedDefaults setBool:playing forKey:HarborPlayingKey()];
@@ -110,6 +168,7 @@ __attribute__((constructor)) static void HarborReportPlayingBesideHarbor(void) {
     }
     HarborPlayers = [NSHashTable weakObjectsHashTable];
     [NSUserDefaults.lcSharedDefaults removeObjectForKey:HarborPlayingKey()];
+    [NSUserDefaults.lcSharedDefaults removeObjectForKey:HarborVideoFrameKey()];
 
     Class player = AVPlayer.class;
     HARBOR_HOOK(player, @selector(setRate:), HarborPlayerSetRate, HarborOriginalPlayerSetRate)

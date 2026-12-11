@@ -49,6 +49,9 @@ NS_SWIFT_UI_ACTOR
 /// Whether the guest is playing a video or sound, as it reports
 /// (`GuestFixes/PlayingReport.m`).
 @property (nonatomic, readonly) BOOL guestIsPlaying;
+/// Where, in the guest's window, the video it plays is shown, or
+/// `CGRectNull`, as it reports (`GuestFixes/PlayingReport.m`).
+@property (nonatomic, readonly) CGRect guestVideoFrame;
 
 /// The guest on screen, which taps on the status bar go to, as they would
 /// to an app of its own: scrolling to the top. `nil` while Harbor's own
