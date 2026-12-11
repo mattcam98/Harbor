@@ -66,18 +66,18 @@ extension AppModel {
     }
 
     /// Whether this app takes over the screen, as Harbor's own process,
-    /// rather than running beside Harbor. Apps do unless set otherwise.
+    /// rather than running inside Harbor. Only apps set to do.
     func opensFullScreen(_ guest: GuestApp) -> Bool {
-        !besideHarborApps.contains(guest.folderName)
+        fullScreenApps.contains(guest.folderName)
     }
 
     func setOpensFullScreen(_ guest: GuestApp, _ wanted: Bool) {
         if wanted {
-            besideHarborApps.remove(guest.folderName)
+            fullScreenApps.insert(guest.folderName)
         } else {
-            besideHarborApps.insert(guest.folderName)
+            fullScreenApps.remove(guest.folderName)
         }
-        UserDefaults.standard.set(besideHarborApps.sorted(), forKey: Key.besideHarborApps)
+        UserDefaults.standard.set(fullScreenApps.sorted(), forKey: Key.fullScreenApps)
     }
 
     /// How this app runs unless asked otherwise: from the Library, its Home

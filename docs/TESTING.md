@@ -53,6 +53,8 @@ Settings › This iPhone says Connected.
    open on another app, the icon switches to this one.
 
 If an app won't open beside Harbor, try Open Full Screen and note the app.
+An app with a dark top, such as a video player, should show white status
+bar text, as it does full screen.
 
 6. Sign in first (section 3), then open the test app full screen. Its
    screen says whether it can see Harbor's secrets. Expected: "Harbor's
@@ -85,7 +87,7 @@ If an app won't open beside Harbor, try Open Full Screen and note the app.
    Shortcuts shows "Turn on LocalDevVPN".
 5. Open Harbor with LocalDevVPN off. Expected: no alert; Settings › This
    iPhone says Paired with a Connect button.
-6. Open a video in an app full screen, pause it, go to Messages for two
+6. Open a video in an app set to Always Open Full Screen, pause it, go to Messages for two
    minutes, then come back from the app switcher. Expected: the same video,
    where you paused it. Then go Home, wait two minutes and run Renew Harbor
    from Shortcuts. Expected: this run may fail with "an internal error

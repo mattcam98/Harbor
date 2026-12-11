@@ -222,10 +222,8 @@ xcrun simctl terminate "$simulator" "$bundle_id" 2>/dev/null || true
 first_documents="$data/Documents/Data/Application/$container/Documents"
 rm -f "$first_documents/guest-alive.txt" "$first_documents/guest-report.json" "$alive"
 # The link is the one a Home Screen shortcut for the second guest opens.
-# Apps open full screen unless set to run beside Harbor, so both are set
-# that way first, as the switch on an app's page does.
+# Apps open beside Harbor unless set to open full screen, so it opens there.
 xcrun simctl launch "$simulator" "$bundle_id" -HarborRunBeside "$guest_folder" \
-  -HarborBesideHarborApps "(\"$guest_folder\", \"$legacy_folder\")" \
   -HarborOpenLink "harbor://livecontainer-launch?bundle-name=$legacy_folder" > /dev/null
 if wait_for 30 "$first_documents/guest-alive.txt"; then
   echo "ok      a guest starts beside Harbor and keeps running"

@@ -68,21 +68,23 @@ each app keeps its data.
 
 Settings › App Updates turns the automatic check off.
 
-## Picture in Picture
+## Several apps at once, and Picture in Picture
 
-An app opens full screen: Harbor becomes that app each time it opens, from
-the Library or its Home Screen icon, as an app opened from LiveContainer
-does, and it gets Picture in Picture and a card of its own in the app
-switcher. To get back to Harbor, close the app in the app switcher. When
-you leave the app and it isn't playing anything or in Picture in Picture,
-it closes by itself about 30 seconds later, so Harbor opens next time, and
-the nightly Renew Harbor automation finds Harbor rather than the app.
+An app opens inside Harbor, filling the screen with its own status bar, so
+several can be open at once. The "‹ Harbor" button that shows for a few
+seconds goes back to Harbor; touch and hold it to switch to another open
+app or close this one. iOS treats an app inside Harbor as part of Harbor,
+though: it can't use Picture in Picture, and it shares Harbor's card in
+the app switcher.
 
-To keep an app beside Harbor instead, so you can come back to Harbor and
-have several apps open, touch and hold it in the Library and turn off
-**Always Open Full Screen**. iOS treats an app beside Harbor as part of
-Harbor, though: it can't use Picture in Picture, and it shares Harbor's
-card in the app switcher.
+For Picture in Picture, touch and hold the app in the Library and turn on
+**Always Open Full Screen**. Harbor then becomes that app each time it
+opens, as an app opened from LiveContainer does, and it gets Picture in
+Picture and a card of its own in the app switcher, but only one app runs at
+a time. To get back to Harbor, close the app in the app switcher. When you
+leave the app and it isn't playing anything or in Picture in Picture, it
+closes by itself about 30 seconds later, so Harbor opens next time, and the
+nightly Renew Harbor automation finds Harbor rather than the app.
 
 ## Storage
 

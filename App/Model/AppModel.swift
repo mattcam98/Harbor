@@ -84,14 +84,17 @@ final class AppModel {
         static let lastAutomaticRenewal = "HarborLastAutomaticRenewal"
         static let lastAutomaticFailure = "HarborLastAutomaticFailure"
         static let notifyAfterRenewal = "HarborNotifyAfterRenewal"
-        static let besideHarborApps = "HarborBesideHarborApps"
+        static let fullScreenApps = "HarborAlwaysFullScreenApps"
         static let checksForUpdates = "HarborChecksForUpdates"
         static let mentionedUpdates = "HarborMentionedUpdates"
         static let renewedUntil = "HarborRenewedUntil"
         static let renewedProfile = "HarborRenewedProfile"
-        /// Until 20 November 2026 apps opened beside Harbor unless switched
-        /// on, and this kept those. Removed at launch.
+        /// Lists from when the default was the other way round, removed at
+        /// launch: until 20 November 2026 apps opened beside Harbor unless
+        /// switched on (the first), then full screen unless switched off
+        /// (the second), until 11 December 2026.
         static let retiredFullScreenApps = "HarborFullScreenApps"
+        static let retiredBesideHarborApps = "HarborBesideHarborApps"
     }
 
     // MARK: Work in progress
@@ -141,18 +144,20 @@ final class AppModel {
     var guests: [GuestApp] = []
     /// Guests running beside Harbor, each in its own process.
     let sessions = GuestSessions()
-    /// The apps the user chose not to open full screen, by folder.
+    /// The apps the user chose to always open full screen, by folder.
     ///
-    /// Beside Harbor an app runs in an app extension, which iOS gives
-    /// neither Picture in Picture nor a card of its own in the app switcher.
-    /// Full screen, Harbor's own process becomes the app, which then gets
-    /// both, as an app opened from LiveContainer does. Harbor's interface is
-    /// gone until the app is closed, and comes back about 30 seconds after
-    /// the app is left idle (`GuestFixes/HandBack.m`). Every app opens full
-    /// screen unless switched off; this keeps the ones that were.
-    var besideHarborApps: Set<String> = {
+    /// Every app opens inside Harbor unless switched on here: in an app
+    /// extension, beside Harbor, so several can be open at once and Harbor
+    /// stays a tap away. iOS gives an app extension neither Picture in
+    /// Picture nor a card of its own in the app switcher. Full screen,
+    /// Harbor's own process becomes the app, which then gets both, as an
+    /// app opened from LiveContainer does. Harbor's interface is gone until
+    /// the app is closed, and comes back about 30 seconds after the app is
+    /// left idle (`GuestFixes/HandBack.m`).
+    var fullScreenApps: Set<String> = {
         UserDefaults.standard.removeObject(forKey: Key.retiredFullScreenApps)
-        return Set(UserDefaults.standard.stringArray(forKey: Key.besideHarborApps) ?? [])
+        UserDefaults.standard.removeObject(forKey: Key.retiredBesideHarborApps)
+        return Set(UserDefaults.standard.stringArray(forKey: Key.fullScreenApps) ?? [])
     }()
     /// A Home Screen shortcut waiting for the user to install it.
     var shortcutOffer: ShortcutOffer?

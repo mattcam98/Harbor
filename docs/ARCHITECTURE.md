@@ -215,8 +215,8 @@ beside Harbor, Harbor is its host and has to pass them on:
   installed app, and gets Picture in Picture from iOS like any app: on
   request and when leaving it, measured on the iPad simulator (iPhone
   simulators have none). So the Library can mark an app to always open
-  full screen, as a video app needs. Since 20 November 2026 every app does
-  unless switched off (`AppModel.besideHarborApps`).
+  full screen, as a video app needs (`AppModel.fullScreenApps`). From 20
+  November to 11 December 2026 every app did unless switched off.
 
   A second installed app holding only the engine, as LiveContainer2 is for
   LiveContainer, would give such an app this and keep Harbor open beside
@@ -254,6 +254,12 @@ not stopped. So:
   that is signed in. Not yet measured on a device.
 - Opening an app beside Harbor (D4) stays available per app, for apps that
   need neither.
+
+Reversed on 11 December 2026, at the user's request: apps open beside
+Harbor again unless set to Always Open Full Screen, so one Harbor keeps
+several open at once. Beside Harbor now shows the app's own status bar
+style and Home indicator, so it looks as it does full screen. What D4a says
+of an app's access still holds for an app set to open full screen.
 
 **D4b. App updates come from where the app came from (1 December 2026).**
 Adding an app from a source records the source and listing
