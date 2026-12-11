@@ -25,7 +25,9 @@ On a Mac with Apple silicon, the iPhone connected and unlocked:
     bash scripts/setup-mac.sh --apple-id you@example.com
 
 It asks for your password (not shown, not stored) and Apple's verification
-code, signs Harbor and installs it. Trust your Apple ID on the iPhone in
+code, signs Harbor and installs it. Run again, it uses the sign-in from last
+time and asks for neither. Later runs also work with the iPhone on Wi-Fi
+instead of a cable, once Finder shows it there. Trust your Apple ID on the iPhone in
 Settings › General › VPN & Device Management, turn on LocalDevVPN and open
 Harbor.
 

@@ -16,7 +16,9 @@ explains what iOS allows and how Harbor is built.
 - An Apple ID. A free one works.
 - LocalDevVPN, free on the App Store. Harbor reaches the iPhone's own
   install service through it.
-- For the first install, a Mac with Apple silicon and a cable.
+- For the first install, a Mac with Apple silicon and a cable. Later
+  updates from the Mac also work over Wi-Fi, once Finder shows the iPhone
+  there.
 
 ## Install
 
@@ -131,6 +133,8 @@ download page, and [docs/TESTING.md](docs/TESTING.md) testing on a device.
 Harbor has no server and collects nothing. Your Apple ID password goes only
 to Apple, and is kept only if you turn on Remember Password. The session,
 pairing record and signing key stay in the iPhone's keychain, never synced.
+Harbor Setup keeps its sign-in and signing key in the Mac's login keychain,
+never the password; `harbor-setup-mac forget` removes them.
 Signing in uses a public anisette server, which provides a machine identity
 for Apple and never sees your Apple ID.
 

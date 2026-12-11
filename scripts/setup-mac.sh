@@ -4,9 +4,12 @@
 #
 #   scripts/setup-mac.sh [--apple-id you@example.com] [--udid ID] [--ipad]
 #
-# Run it in Terminal on the Mac, with the iPhone connected and unlocked. It
-# asks for your Apple ID password on the keyboard; the password is used once
-# to sign in to Apple and is not stored or sent anywhere else.
+# Run it in Terminal on the Mac, with the iPhone unlocked and on a cable, or,
+# to update a Harbor already set up, on the same Wi-Fi once Finder shows it
+# there ("Show this iPhone when on Wi-Fi"). The first run asks for your Apple
+# ID password on the keyboard; it is used once to sign in to Apple and is not
+# stored or sent anywhere else. The sign-in is kept in the Mac's login
+# keychain, so later runs ask again only once Apple ends it.
 #
 # What it does:
 #   1. builds the two halves of Harbor Setup and an unsigned copy of Harbor,

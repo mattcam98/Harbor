@@ -11,13 +11,17 @@
 // without one, Setup uses the anisette servers the iPhone app uses, which
 // make the identity on a real Mac of their own (`ServerAnisette`).
 //
-// What is kept on the Mac: the signing certificate and its key, in the
-// login keychain, so that renewing Harbor next week uses the same
-// certificate instead of asking Apple for another and revoking the last.
-// Nothing else. The password is read from the keyboard, used once and
-// dropped, and the sign-in session lives only as long as this run. The key
-// is also, briefly, in a file only this user can read while it is carried
-// to the iPhone.
+// What is kept on the Mac, in the login keychain:
+// - the signing certificate and its key, so that renewing Harbor next week
+//   uses the same certificate instead of asking Apple for another and
+//   revoking the last;
+// - the Apple ID sign-in (the Apple ID, team and session token, as Harbor
+//   keeps them on the iPhone), so the next run asks for no password or code
+//   until Apple ends the session, and, when an anisette server stands in for
+//   this Mac, the machine it made, so Apple sees the same one each time.
+// `harbor-setup-mac forget` removes them all. The password is read from the
+// keyboard, used once and dropped. The key is also, briefly, in a file only
+// this user can read while it is carried to the iPhone.
 
 #if os(macOS)
 import Foundation
@@ -107,11 +111,12 @@ struct CableTransport: DeviceTransport {
 
 // MARK: Keeping the certificate
 
-/// The Mac's login keychain, for the signing certificate and its key.
+/// The Mac's login keychain, for the signing certificate and its key, and
+/// the Apple ID sign-in.
 ///
 /// If the keychain refuses (no window to ask in, or the user says no) the
 /// value is kept for this run only and Setup carries on: losing it means one
-/// more certificate next time, which is how Setup worked before it kept any.
+/// more certificate, or one more sign-in, next time.
 final class MacLoginKeychain: SecretStore, @unchecked Sendable {
     static let service = "Harbor Setup"
     private let fallback = InMemorySecretStore()
@@ -143,10 +148,10 @@ final class MacLoginKeychain: SecretStore, @unchecked Sendable {
         SecItemDelete(query(key) as CFDictionary)
         var item = query(key)
         item[kSecValueData as String] = value.expose()
-        item[kSecAttrLabel as String] = "Harbor Setup signing identity"
+        item[kSecAttrLabel as String] = "\(Self.service): \(Self.label(key))"
         let status = SecItemAdd(item as CFDictionary, nil)
         if status != errSecSuccess {
-            print("Note: could not save to the Mac's keychain (\(status)); the next run will need a new certificate.")
+            print("Note: could not save the \(Self.label(key)) to the Mac's keychain (\(status)); it's kept for this run only.")
             try fallback.write(value, for: key, optedIn: optedIn)
         }
     }
@@ -154,6 +159,16 @@ final class MacLoginKeychain: SecretStore, @unchecked Sendable {
     func delete(_ key: SecretKey) throws {
         try fallback.delete(key)
         SecItemDelete(query(key) as CFDictionary)
+    }
+
+    /// What an item is, in Keychain Access and in messages.
+    static func label(_ key: SecretKey) -> String {
+        switch key {
+        case .signingCertificate, .signingPrivateKey: "signing identity"
+        case .appleSessionToken: "Apple ID sign-in"
+        case .serverAnisetteState: "anisette server's machine"
+        default: key.rawValue
+        }
     }
 }
 
@@ -183,7 +198,8 @@ enum Scratch {
 /// This Mac's own machine identity, or, when macOS won't give one because
 /// no Apple Account is signed in, one from the servers the iPhone app uses.
 /// Decided once, so the whole run shows Apple the same machine: the server
-/// keeps the one it provisions in `secrets`.
+/// keeps the one it provisions in `secrets`, for the next run too when
+/// those are the keychain.
 func machineIdentity(secrets: any SecretStore) async throws -> any AnisetteProviding {
     let mac = MacSystemAnisette()
     if (try? await mac.anisetteData()) != nil {
@@ -228,43 +244,66 @@ func check() async throws {
     }
 }
 
-func install(ipa: URL, tool: DeviceTool, appleID given: String?, iPad: Bool) async throws {
-    let udid = try tool.run(["udid"], quiet: true)
-    print("iPhone: \(udid)")
+/// The sign-in from last time while Apple still takes it, otherwise a new
+/// one. The Apple ID from last time is offered, and `given` replaces it.
+func signedIn(_ service: AccountService, portal: DeveloperPortal, appleID given: String?) async throws -> SignedInAccount {
+    let remembered = try? service.storedAppleID()
+    if let remembered, given == nil || given?.lowercased() == remembered.lowercased(),
+       let restored = try? await service.restore() {
+        do {
+            // The cheapest question that needs the session.
+            _ = try await portal.fetchTeams(for: restored.account, session: restored.session)
+            print("Signed in as \(remembered), from last time.")
+            return restored
+        } catch let error as URLError {
+            throw Failure(explain(error))
+        } catch {
+            print("Apple has ended the sign-in from last time. Sign in again.")
+        }
+    }
 
-    guard let appleID = given ?? ask("Apple ID:"), !appleID.isEmpty else {
+    var appleID = given
+    if appleID == nil {
+        let typed = ask(remembered.map { "Apple ID [\($0)]:" } ?? "Apple ID:")
+        appleID = typed?.isEmpty == false ? typed : remembered
+    }
+    guard let appleID, !appleID.isEmpty else {
         throw Failure("No Apple ID entered.")
     }
     guard let password = askPassword("Password for \(appleID) (not shown):") else {
         throw Failure("No password entered.")
     }
-
-    let secrets = InMemorySecretStore()
-    let portal = DeveloperPortal.shared
-    let service = AccountService(portal: portal, anisette: try await machineIdentity(secrets: secrets), secrets: secrets)
-
     print("Signing in to Apple…")
-    let account: SignedInAccount
-    do {
-        account = try await service.signIn(
-            appleID: appleID,
-            password: password,
-            verification: TwoFactor.handler { prompt in
-                switch prompt {
-                case .trustedDeviceCode(let error):
-                    if let error { print(error) }
-                    return ask("Code shown on your other Apple devices:")
-                case .phoneCode(let number, let error):
-                    if let error { print(error) }
-                    return ask("Code sent to \(number ?? "your phone"):")
-                }
+    return try await service.signIn(
+        appleID: appleID,
+        password: password,
+        verification: TwoFactor.handler { prompt in
+            switch prompt {
+            case .trustedDeviceCode(let error):
+                if let error { print(error) }
+                return ask("Code shown on your other Apple devices:")
+            case .phoneCode(let number, let error):
+                if let error { print(error) }
+                return ask("Code sent to \(number ?? "your phone"):")
             }
-        )
-    }
+        }
+    )
+}
+
+func install(ipa: URL, tool: DeviceTool, appleID given: String?, iPad: Bool) async throws {
+    let udid = try tool.run(["udid"], quiet: true)
+    print("iPhone: \(udid)")
+
+    let portal = DeveloperPortal.shared
+    // The anisette server's machine is kept with the sign-in: Apple sees the
+    // same machine each time.
+    let keychain = MacLoginKeychain()
+    let service = AccountService(portal: portal, anisette: try await machineIdentity(secrets: keychain), secrets: keychain)
+    let account = try await signedIn(service, portal: portal, appleID: given)
     print("Signed in to \(account.team.name).")
 
-    // Kept between runs, unlike everything else: see the top of this file.
-    let identities = SigningIdentityStore(secrets: MacLoginKeychain())
+    // Kept between runs too: see the top of this file.
+    let identities = SigningIdentityStore(secrets: keychain)
     if let kept = try? identities.load() {
         print("Using the signing certificate from last time: \(kept.certificate.name)")
     }
@@ -356,11 +395,14 @@ let usage = """
         Ask Apple whether it accepts sign-in from this Mac. Touches no account.
 
     harbor-setup-mac install --ipa Harbor.ipa --tool path/to/harbor-setup [--apple-id you@example.com] [--udid ID] [--ipad]
-        Sign in, sign Harbor, install it on the connected device and pair it.
-        Run it again within seven days to renew.
+        Sign in, sign Harbor, install it on the device and pair it. The device
+        can be on a cable, or on Wi-Fi once Finder shows it there. Run it
+        again within seven days to renew; the sign-in from last time is used
+        while Apple still takes it.
 
     harbor-setup-mac forget
-        Remove the signing certificate and key this Mac keeps between runs.
+        Sign out, and remove the signing certificate and key this Mac keeps
+        between runs.
     """
 
 do {
@@ -368,8 +410,11 @@ do {
     case "check":
         try await check()
     case "forget":
-        try SigningIdentityStore(secrets: MacLoginKeychain()).clear()
-        print("Removed the signing certificate and key from this Mac's keychain.")
+        let keychain = MacLoginKeychain()
+        try SigningIdentityStore(secrets: keychain).clear()
+        try AccountService(portal: DeveloperPortal.shared, anisette: MacSystemAnisette(), secrets: keychain).signOut()
+        try keychain.delete(.serverAnisetteState)
+        print("Signed out, and removed the signing certificate and key from this Mac's keychain.")
     case "install":
         guard let ipa = value(after: "--ipa", in: arguments), let tool = value(after: "--tool", in: arguments) else {
             throw Failure("install needs --ipa and --tool.\n\n\(usage)")
