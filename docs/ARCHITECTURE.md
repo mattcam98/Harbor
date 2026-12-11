@@ -176,6 +176,22 @@ beside Harbor, Harbor is its host and has to pass them on:
   `containerWithIdentifier:` and the private initialisers return nil), so
   it runs with iCloud sync off. Flighty then opened, with no crash reports,
   on an iPhone on iOS 27.2.
+- Feed previews that keep playing (11 December 2026). Opening a YouTube
+  video while its feed preview played, unmuted, could leave the preview
+  playing under the video and after it closed, one more each time.
+  Sideloaded YouTube with tweaks has this; the App Store app is said not
+  to (uYouEnhanced issues 880 and 979, YTLite 530 and 692). Traced on an
+  iPhone with YouTube 21.02.3 and YouPiP: tapping the preview hands its
+  player over for the video, so YouTube does not stop it, but the watch
+  page opens the video with a new player and media player of its own, and
+  the preview's MLHAMQueuePlayer plays on with no owner.
+  `GuestFixes/FeedPreviewAudio.m` works on the media players: half a
+  second after one starts playing aloud, any other still playing aloud
+  (`-state` 3, not muted, volume above 0; `-rate` stays 1 when paused, so
+  it does not tell) is paused. The newest always keeps playing. A first
+  attempt that watched the preview's YTPlayerViewController instead did
+  not stop the sound. On the iPhone the overlap was gone and the log
+  showed the preview's player paused as the video started.
 - Not Picture in Picture, which no host can pass on. iOS starts it for the
   app that leaves the screen, which is Harbor, not the guest's process; and
   when the guest starts it itself, SpringBoard will not draw it for an app
