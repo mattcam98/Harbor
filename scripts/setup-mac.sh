@@ -30,7 +30,15 @@ echo "Building the part that talks to the iPhone…"
 tool="$PWD/Setup/target/release/harbor-setup"
 
 echo "Building the part that signs in and signs…"
-(cd Packages/HarborSigning && swift build -c release --force-resolved-versions --product harbor-setup-mac > /dev/null)
+# Unicorn's prebuilt library targets a newer macOS and the linker says so
+# once per object file. Other output is shown only if the build fails.
+log=$(mktemp)
+if ! (cd Packages/HarborSigning && swift build -c release --force-resolved-versions --product harbor-setup-mac) > "$log" 2>&1; then
+  grep -v "was built for newer 'macOS' version" "$log" >&2
+  rm -f "$log"
+  exit 1
+fi
+rm -f "$log"
 signer="$PWD/Packages/HarborSigning/.build/release/harbor-setup-mac"
 
 # Always from the current source: an IPA left in dist/ by an earlier build
