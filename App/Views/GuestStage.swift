@@ -24,7 +24,16 @@ final class GuestStage {
 
     private let container = StageViewController()
     /// The guest on screen, if any.
-    private weak var current: UIViewController?
+    private weak var current: UIViewController? {
+        didSet {
+            container.onScreen = current
+            HarborGuestSceneController.onScreen = current as? HarborGuestSceneController
+            systemAppearanceChanged()
+        }
+    }
+    /// Harbor's root controller, whose window shows the status bar and the
+    /// Home indicator.
+    private weak var root: UIViewController?
     private var observers: [NSObjectProtocol] = []
 
     init() {
@@ -62,6 +71,14 @@ final class GuestStage {
         guest.view.insertSubview(placeholder, at: 0)
         container.view.insertSubview(guest.view, belowSubview: container.handle)
         guest.didMove(toParent: container)
+    }
+
+    /// The guest on screen asked for another status bar or Home indicator.
+    /// Harbor's window shows them as the guest wants, as iOS would for the
+    /// app itself.
+    func systemAppearanceChanged() {
+        guard let root else { return }
+        HarborUpdateSystemAppearance(root)
     }
 
     func remove(_ guest: UIViewController) {
@@ -133,6 +150,8 @@ final class GuestStage {
             throw GuestStageError.noWindow
         }
         root.addChild(container)
+        HarborFollowSystemAppearance(root) { [weak container] in container?.onScreen }
+        self.root = root
         container.view.frame = root.view.bounds
         container.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         container.view.isHidden = true
@@ -143,6 +162,9 @@ final class GuestStage {
 
 private final class StageViewController: UIViewController {
     let handle = ReturnHandle()
+    /// The guest on screen, whose status bar and Home indicator Harbor's
+    /// window shows.
+    weak var onScreen: UIViewController?
 
     override func viewDidLoad() {
         super.viewDidLoad()

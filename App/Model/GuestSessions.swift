@@ -71,6 +71,11 @@ final class GuestSessions {
         }
         controller.onExited = { [weak self] in self?.ended(id) }
         controller.onOrientationsChanged = { [weak self] in self?.followVisibleGuest() }
+        // Only the guest on screen decides the status bar and Home indicator.
+        controller.onSystemAppearanceChanged = { [weak self] in
+            guard let self, self.visible == id else { return }
+            self.stage.systemAppearanceChanged()
+        }
 
         try stage.add(controller, icon: icon)
         controllers[id] = controller

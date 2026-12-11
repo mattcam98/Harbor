@@ -1,5 +1,6 @@
 #import "GuestSceneController.h"
 
+@import ObjectiveC;
 #import "AppSceneViewController.h"
 #import "utils.h"
 
@@ -23,9 +24,50 @@ UIEdgeInsets LCUIEdgeInsetsRotateToOrientation(UIEdgeInsets insets, UIInterfaceO
 /// The guest's scene, once this controller is listening to it.
 @property (nonatomic, weak) FBScene *observedScene;
 @property (nonatomic) BOOL generatesDeviceOrientation;
+// What the guest last asked for, from its client settings.
+@property (nonatomic) UIStatusBarStyle guestStatusBarStyle;
+@property (nonatomic) BOOL guestStatusBarHidden;
+@property (nonatomic) BOOL guestHomeIndicatorAutoHidden;
+@property (nonatomic) UIRectEdge guestDeferredEdges;
 @end
 
+// As LiveContainer's LCStatusBarManager does: a tap on the status bar goes
+// to the app on screen, which scrolls to the top.
+@interface UIStatusBarManager (HarborPrivate)
+- (void)handleTapAction:(UIAction *)action;
+@end
+
+@interface HarborStatusBarManager : UIStatusBarManager
+@end
+
+@implementation HarborStatusBarManager
+- (void)handleTapAction:(UIAction *)action {
+    AppSceneViewController *scene = [HarborGuestSceneController.onScreen valueForKey:@"scene"];
+    if (scene.isAppRunning) {
+        [scene handleStatusBarTapAction:action];
+        return;
+    }
+    [super handleTapAction:action];
+}
+@end
+
+@implementation UIApplication (HarborStatusBar)
++ (Class)_statusBarManagerClass {
+    return HarborStatusBarManager.class;
+}
+@end
+
+static __weak HarborGuestSceneController *HarborOnScreen;
+
 @implementation HarborGuestSceneController
+
++ (HarborGuestSceneController *)onScreen {
+    return HarborOnScreen;
+}
+
++ (void)setOnScreen:(HarborGuestSceneController *)controller {
+    HarborOnScreen = controller;
+}
 
 + (BOOL)isAvailable {
     NSString *path = [NSBundle.mainBundle.builtInPlugInsPath stringByAppendingPathComponent:@"LiveProcess.appex"];
@@ -44,6 +86,55 @@ UIEdgeInsets LCUIEdgeInsetsRotateToOrientation(UIEdgeInsets insets, UIInterfaceO
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.systemBackgroundColor;
+}
+
+#pragma mark - The guest's status bar and Home indicator
+
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return self.guestStatusBarStyle;
+}
+
+- (BOOL)prefersStatusBarHidden {
+    return self.guestStatusBarHidden;
+}
+
+- (BOOL)prefersHomeIndicatorAutoHidden {
+    return self.guestHomeIndicatorAutoHidden;
+}
+
+- (UIRectEdge)preferredScreenEdgesDeferringSystemGestures {
+    return self.guestDeferredEdges;
+}
+
+/// Reads what the guest asks of the status bar and the Home indicator. A
+/// value this iOS does not report is left as it was. The style is the one
+/// `GuestFixes/StatusBarStyle.m` reports from inside the guest: iOS itself
+/// reports the default while the guest's own status bar is off.
+- (void)readSystemAppearanceFrom:(id)clientSettings {
+    BOOL changed = NO;
+    if ([clientSettings respondsToSelector:@selector(statusBarStyle)]) {
+        UIStatusBarStyle style = [[clientSettings valueForKey:@"statusBarStyle"] integerValue];
+        changed |= style != self.guestStatusBarStyle;
+        self.guestStatusBarStyle = style;
+    }
+    // Not `statusBarHidden`: that says the guest's own status bar is off,
+    // which it always is, since Harbor's stands in for it.
+    if ([clientSettings respondsToSelector:@selector(prefersStatusBarHidden)]) {
+        BOOL hidden = [[clientSettings valueForKey:@"prefersStatusBarHidden"] boolValue];
+        changed |= hidden != self.guestStatusBarHidden;
+        self.guestStatusBarHidden = hidden;
+    }
+    if ([clientSettings respondsToSelector:@selector(homeIndicatorAutoHidden)]) {
+        BOOL autoHidden = [[clientSettings valueForKey:@"homeIndicatorAutoHidden"] boolValue];
+        changed |= autoHidden != self.guestHomeIndicatorAutoHidden;
+        self.guestHomeIndicatorAutoHidden = autoHidden;
+    }
+    if ([clientSettings respondsToSelector:@selector(screenEdgesDeferringSystemGestures)]) {
+        UIRectEdge edges = [[clientSettings valueForKey:@"screenEdgesDeferringSystemGestures"] unsignedIntegerValue];
+        changed |= edges != self.guestDeferredEdges;
+        self.guestDeferredEdges = edges;
+    }
+    if (changed && self.onSystemAppearanceChanged) self.onSystemAppearanceChanged();
 }
 
 - (BOOL)isRunning {
@@ -129,13 +220,15 @@ UIEdgeInsets LCUIEdgeInsetsRotateToOrientation(UIEdgeInsets insets, UIInterfaceO
     }
 }
 
-/// What the guest asks of its host changed. The part Harbor follows is
-/// which orientations its interface supports now: on a phone iOS turns an
-/// app only to those, and Harbor's window has to do the same for the guest
-/// drawn in it (GuestOrientation.swift).
+/// What the guest asks of its host changed. Harbor follows which
+/// orientations its interface supports now: on a phone iOS turns an app only
+/// to those, and Harbor's window has to do the same for the guest drawn in
+/// it (GuestOrientation.swift). It also follows the status bar and the Home
+/// indicator: what the guest asks of them, iOS gives Harbor's window.
 - (void)clientSettingsChanged {
     FBScene *scene = self.observedScene;
     id clientSettings = [scene respondsToSelector:@selector(clientSettings)] ? scene.clientSettings : nil;
+    [self readSystemAppearanceFrom:clientSettings];
     if (![clientSettings respondsToSelector:@selector(supportedInterfaceOrientations)]) return;
     UIInterfaceOrientationMask mask = [[clientSettings valueForKey:@"supportedInterfaceOrientations"] unsignedIntegerValue];
     if (mask == self.guestOrientations) return;
@@ -235,3 +328,49 @@ UIEdgeInsets LCUIEdgeInsetsRotateToOrientation(UIEdgeInsets insets, UIInterfaceO
 }
 
 @end
+
+#pragma mark - Following a child's status bar and Home indicator
+
+static const void *HarborAppearanceChildKey = &HarborAppearanceChildKey;
+
+static UIViewController *HarborAppearanceChild(UIViewController *root) {
+    UIViewController *(^child)(void) = objc_getAssociatedObject(root, HarborAppearanceChildKey);
+    return child ? child() : nil;
+}
+
+void HarborFollowSystemAppearance(UIViewController *root, UIViewController *_Nullable (^child)(void)) {
+    objc_setAssociatedObject(root, HarborAppearanceChildKey, child, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    Class original = object_getClass(root);
+    NSString *prefix = @"HarborFollowsAppearance_";
+    if ([NSStringFromClass(original) hasPrefix:prefix]) return;
+
+    NSString *name = [prefix stringByAppendingString:NSStringFromClass(original)];
+    Class subclass = NSClassFromString(name);
+    if (!subclass) {
+        subclass = objc_allocateClassPair(original, name.UTF8String, 0);
+        if (!subclass) return;
+        SEL selectors[] = {
+            @selector(childViewControllerForStatusBarStyle),
+            @selector(childViewControllerForStatusBarHidden),
+            @selector(childViewControllerForHomeIndicatorAutoHidden),
+            @selector(childViewControllerForScreenEdgesDeferringSystemGestures),
+        };
+        for (size_t i = 0; i < sizeof(selectors) / sizeof(selectors[0]); i++) {
+            SEL selector = selectors[i];
+            IMP inherited = class_getMethodImplementation(original, selector);
+            IMP replacement = imp_implementationWithBlock(^UIViewController *(UIViewController *controller) {
+                return HarborAppearanceChild(controller)
+                    ?: ((UIViewController *(*)(id, SEL))inherited)(controller, selector);
+            });
+            class_addMethod(subclass, selector, replacement, "@@:");
+        }
+        objc_registerClassPair(subclass);
+    }
+    object_setClass(root, subclass);
+}
+
+void HarborUpdateSystemAppearance(UIViewController *root) {
+    [root setNeedsStatusBarAppearanceUpdate];
+    [root setNeedsUpdateOfHomeIndicatorAutoHidden];
+    [root setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+}

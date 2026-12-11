@@ -151,6 +151,20 @@ beside Harbor, Harbor is its host and has to pass them on:
   the phone is held. Without this every guest was turned sideways with
   the phone: a video app whose player page stays upright came out broken,
   and never went full screen.
+- The status bar and the Home indicator (11 December 2026). iOS keeps a
+  guest's own status bar off, and Harbor's shows in its place, so Harbor's
+  window follows what the guest on screen asks of it: hidden or not, and
+  its style; whether the Home indicator hides itself; and which edges
+  defer the system's gestures (`HarborFollowSystemAppearance` in
+  `App/Engine/GuestSceneController.m`, since SwiftUI's root controller
+  never asks a child). A guest reports these to its host, except the
+  style: with its own status bar off it reports the default whatever it
+  asks for, so an app with a dark top got black text that it does not get
+  full screen. `GuestFixes/StatusBarStyle.m` reports the style its view
+  controllers ask for. A tap on the status bar goes to the guest, which
+  scrolls to the top, as LiveContainer's `LCStatusBarManager` does. Checked
+  on the simulator with the smoke-test guest, which asks for white text:
+  white beside Harbor as full screen, dark again in Harbor's own screens.
 - Background audio. Both processes declare the `audio` background mode.
   This is not the silent-audio keep-alive D2 replaces: Harbor plays
   nothing, and the mode keeps a process running only while it plays.

@@ -40,8 +40,24 @@ static NSString *KeychainLine(void) {
 #define LEGACY_LIFECYCLE 0
 #endif
 
+// Asks for what a dark or video app asks for: white status bar text and a
+// Home indicator that hides itself. Run beside Harbor, Harbor's window has
+// to show them that way (checked in the smoke test's screenshot).
+@interface GuestRootController : UIViewController
+@end
+
+@implementation GuestRootController
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return UIStatusBarStyleLightContent;
+}
+
+- (BOOL)prefersHomeIndicatorAutoHidden {
+    return YES;
+}
+@end
+
 static UIViewController *MakeRootController(void) {
-    UIViewController *controller = [UIViewController new];
+    UIViewController *controller = [GuestRootController new];
     controller.view.backgroundColor = LEGACY_LIFECYCLE ? UIColor.systemIndigoColor : UIColor.systemTealColor;
 
     UILabel *label = [UILabel new];
