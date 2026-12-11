@@ -50,6 +50,24 @@ enum EngineBridge {
         return error
     }
 
+    // MARK: Apps open full screen
+
+    /// How long before a renewal is due that an app open full screen hands
+    /// Harbor's process back once it is idle in the background.
+    static let handBackLead: TimeInterval = 12 * 3600
+
+    /// Tells an app open full screen when Harbor will need its process back
+    /// (`GuestFixes/HandBack.m`): from `handBackLead` before `renewalDue`,
+    /// so the nightly automation finds Harbor. Before then the app is kept
+    /// in the background as iOS keeps any app. `nil`: nothing to renew.
+    ///
+    /// Stored in Harbor's own settings, which the engine reads in the app's
+    /// process as `lcUserDefaults`.
+    static func handBackIdleApps(renewalDue: Date?) {
+        let from = renewalDue?.addingTimeInterval(-handBackLead) ?? .distantFuture
+        UserDefaults.standard.set(from, forKey: "HarborHandBackFrom")
+    }
+
     // MARK: Signed guests
 
     /// Tells the engine whether guests are signed. With this set it loads

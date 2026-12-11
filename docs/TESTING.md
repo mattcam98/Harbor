@@ -83,6 +83,11 @@ If an app won't open beside Harbor, try Open Full Screen and note the app.
    Shortcuts shows "Turn on LocalDevVPN".
 5. Open Harbor with LocalDevVPN off. Expected: no alert; Settings › This
    iPhone says Paired with a Connect button.
+6. Open a video in an app full screen, pause it, go to Messages for two
+   minutes, then come back from the app switcher. Expected: the same video,
+   where you paused it. Then go Home, wait two minutes and run Renew Harbor
+   from Shortcuts. Expected: this run may fail with "an internal error
+   occurred"; the one after it works, and Harbor's icon then opens Harbor.
 
 ## 5. Pair this iPhone (iOS 27 and later)
 

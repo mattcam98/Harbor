@@ -10,28 +10,58 @@
 // with YouTube left open full screen). Tapping Harbor's icon likewise
 // brings back the app, not Harbor.
 //
-// So when such an app goes to the background and has nothing to keep it
-// running, the process ends, and the next launch, or the next action, is
-// Harbor again. Whether it has something to keep it running is iOS's own
-// call: the process holds a background task for as long as it is in the
-// background. While the app plays audio or shows Picture in Picture, iOS
-// gives it unlimited time and the task never runs out. Once nothing is
-// playing, iOS allows about 30 seconds and then calls the task's expiry
-// handler, just before it would suspend the app. That is when the process
-// ends. Coming back within that time keeps the app as it was.
+// Ending the process whenever the app went idle in the background lost
+// what the user was doing: leaving a paused YouTube video to answer a
+// message for more than half a minute came back to Harbor, not the video
+// (11 December 2026). So the process is handed back only when Harbor needs
+// it, and otherwise the app is kept as iOS keeps any app:
 //
-// The app has had didEnterBackground and its own background time to save
-// its state by then, as when iOS ends a suspended app to free memory.
+// - From half a day before the next renewal is due, which Harbor writes
+//   to its settings whenever it plans its work (`EngineBridge`), the
+//   process ends once the app is idle in the background. Whether it is
+//   idle is iOS's own call: the process holds a background task for as
+//   long as it is in the background. While the app plays audio or shows
+//   Picture in Picture, iOS gives it unlimited time and the task never
+//   runs out. Once nothing is playing, iOS allows about 30 seconds and then
+//   calls the task's expiry handler, just before it would suspend the app.
+//   That is when the process ends. Coming back within that time keeps the
+//   app as it was. A Harbor that has not written the date yet is treated
+//   as due.
+// - Otherwise the app is suspended, and comes back as it was. If iOS wakes
+//   the suspended process in the background, for the nightly automation or
+//   anything else addressed to Harbor, the process ends then, so it is
+//   Harbor at the next run at the latest. The run that woke it is not
+//   served; that one would have had nothing due to renew.
+//
+// Either way the app has had didEnterBackground and its own background
+// time to save its state, as when iOS ends a suspended app to free memory.
+// While the app is suspended, tapping Harbor's icon brings back the app;
+// closing it in the app switcher brings back Harbor.
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
+#import <time.h>
 
 // Provided by the engine (LiveContainer's utils.h), which the tweak loader
 // links.
 @interface NSUserDefaults (HarborEngine)
+/// Harbor's own settings, not the app's.
++ (instancetype)lcUserDefaults;
 + (NSDictionary *)guestAppInfo;
 + (bool)isLiveProcess;
 @end
+
+// Written by `EngineBridge.handBackIdleApps(renewalDue:)`.
+static NSString *const HarborHandBackFromKey = @"HarborHandBackFrom";
+
+/// Whether Harbor needs its process back soon, for the next renewal.
+static BOOL HarborNeedsProcessBack(void) {
+    id from = [NSUserDefaults.lcUserDefaults objectForKey:HarborHandBackFromKey];
+    if (![from isKindOfClass:NSDate.class]) {
+        return YES;
+    }
+    return [(NSDate *)from timeIntervalSinceNow] <= 0;
+}
 
 // Set to UIBackgroundTaskInvalid when watching starts; that is a variable
 // UIKit provides, not a constant.
@@ -43,6 +73,74 @@ static void HarborStopWatching(void) {
         HarborHandBackTask = UIBackgroundTaskInvalid;
     }
 }
+
+// MARK: Woken while suspended
+
+// A timer that ticks while the process runs. It cannot tick while the
+// process is suspended, so a tick that comes long after the last one means
+// iOS has just woken the process.
+static NSTimer *HarborWakeTimer;
+static uint64_t HarborLastTick;
+// Counts returns to the foreground, so a check begun before one is dropped.
+static NSUInteger HarborForegroundCount;
+
+// Keeps counting while the iPhone sleeps, as the time suspended does.
+static uint64_t HarborNow(void) {
+    return clock_gettime_nsec_np(CLOCK_MONOTONIC);
+}
+
+static void HarborWatchBackground(void);
+
+static void HarborStopWaitingForWake(void) {
+    [HarborWakeTimer invalidate];
+    HarborWakeTimer = nil;
+}
+
+static void HarborWokenWhileSuspended(void) {
+    UIApplication *application = UIApplication.sharedApplication;
+    if (application.applicationState != UIApplicationStateBackground) {
+        return;
+    }
+    // A tap on the app's icon also wakes it, and the foreground can arrive
+    // just after this: wait a moment before deciding it was iOS.
+    NSUInteger foregroundCount = HarborForegroundCount;
+    __block UIBackgroundTaskIdentifier task = [application
+        beginBackgroundTaskWithName:@"Harbor: tell a wake from the user coming back"
+                  expirationHandler:^{
+                      exit(0);
+                  }];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        BOOL stillInBackground = foregroundCount == HarborForegroundCount
+            && application.applicationState == UIApplicationStateBackground;
+        if (stillInBackground && application.backgroundTimeRemaining > 24 * 3600) {
+            // Playing again, from the Lock Screen or headphones: the user's
+            // doing, not iOS's. Watch for it going idle once more.
+            HarborWatchBackground();
+        } else if (stillInBackground) {
+            NSLog(@"[Harbor] iOS woke the app open full screen in the background; "
+                  @"ending its process so Harbor serves what woke it next time.");
+            exit(0);
+        }
+        [application endBackgroundTask:task];
+        task = UIBackgroundTaskInvalid;
+    });
+}
+
+static void HarborWaitForWake(void) {
+    HarborStopWaitingForWake();
+    HarborLastTick = HarborNow();
+    HarborWakeTimer = [NSTimer timerWithTimeInterval:10 repeats:YES block:^(NSTimer *timer) {
+        uint64_t now = HarborNow();
+        BOOL wasSuspended = now - HarborLastTick > 60 * NSEC_PER_SEC;
+        HarborLastTick = now;
+        if (wasSuspended) {
+            HarborWokenWhileSuspended();
+        }
+    }];
+    [NSRunLoop.mainRunLoop addTimer:HarborWakeTimer forMode:NSRunLoopCommonModes];
+}
+
+// MARK: Idle in the background
 
 static void HarborWatchBackground(void) {
     UIApplication *application = UIApplication.sharedApplication;
@@ -60,9 +158,14 @@ static void HarborWatchBackground(void) {
                           HarborWatchBackground();
                           return;
                       }
-                      NSLog(@"[Harbor] The app open full screen is idle in the background; "
-                            @"ending its process so Harbor opens next time.");
-                      exit(0);
+                      if (HarborNeedsProcessBack()) {
+                          NSLog(@"[Harbor] The app open full screen is idle in the background "
+                                @"and a renewal is near; ending its process so Harbor opens next time.");
+                          exit(0);
+                      }
+                      // Let iOS suspend it, as it would any app.
+                      HarborWaitForWake();
+                      HarborStopWatching();
                   }];
 }
 
@@ -84,6 +187,8 @@ __attribute__((constructor)) static void HarborHandBackWhenIdle(void) {
                         object:nil
                          queue:NSOperationQueue.mainQueue
                     usingBlock:^(NSNotification *note) {
+                        HarborForegroundCount += 1;
+                        HarborStopWaitingForWake();
                         HarborStopWatching();
                     }];
 }

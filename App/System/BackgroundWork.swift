@@ -41,9 +41,11 @@ enum BackgroundWork {
         }
     }
 
-    /// Asks for the next runs, replacing any earlier requests.
+    /// Asks for the next runs, replacing any earlier requests, and tells an
+    /// app open full screen when the next renewal is.
     static func schedule(for model: AppModel, now: Date = Date()) {
         let scheduler = BGTaskScheduler.shared
+        EngineBridge.handBackIdleApps(renewalDue: model.nextRenewalDate)
 
         if let due = model.nextRenewalDate {
             let request = BGProcessingTaskRequest(identifier: renewIdentifier)

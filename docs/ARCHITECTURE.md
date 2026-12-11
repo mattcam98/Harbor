@@ -314,15 +314,28 @@ guest. D4 is the boundary for credentials. Only install apps you trust.
   opened full screen is Harbor's process, without Harbor's interface or the
   action in it: Shortcuts then says only "an internal error occurred" (the
   04:00 run of 19 November 2026, with YouTube left full screen). So such an
-  app ends its process once it is idle in the background
-  (`GuestFixes/HandBack.m`): Harbor holds a background task while the app is
-  in the background, and when iOS calls its expiry handler, about 30 seconds
-  after the app stops playing, the process exits. Measured on an iPhone on
-  iOS 27.2 on 20 November 2026: left idle, the process ended about 30
-  seconds after going Home; in Picture in Picture it stayed over two
-  minutes, playing; closing Picture in Picture ended it within 30 seconds;
-  and Renew Harbor then ran. A run while something plays still fails, and
-  the next night's run catches up.
+  app hands the process back (`GuestFixes/HandBack.m`). Harbor holds a
+  background task while the app is in the background, and when iOS calls
+  its expiry handler, about 30 seconds after the app stops playing, the
+  process exits. Measured on an iPhone on iOS 27.2 on 20 November 2026:
+  left idle, the process ended about 30 seconds after going Home; in
+  Picture in Picture it stayed over two minutes, playing; closing Picture
+  in Picture ended it within 30 seconds; and Renew Harbor then ran. A run
+  while something plays still fails, and the next night's run catches up.
+
+  Ending it every time lost what the user was doing: a paused YouTube video
+  left to answer a message was gone half a minute later (11 December 2026).
+  So the process now exits that way only from 12 hours before the next
+  renewal is due, which Harbor writes to its settings whenever it plans its
+  work (`EngineBridge.handBackIdleApps`). Before then the app is suspended
+  as iOS suspends any app, and comes back as it was. If iOS wakes it in the
+  background, for the automation or anything else of Harbor's, it exits
+  then: a tick of a timer that arrives over a minute late means the process
+  was suspended, and two seconds later it is still in the background and
+  not playing, so the user did not bring it back or press play on the Lock
+  Screen. That run fails, with nothing due to renew,
+  and the next one is Harbor's. While the app is suspended, Harbor's icon
+  brings it back; closing it in the app switcher brings back Harbor.
 - Local notifications at 48 h, 24 h and 2 h before expiry
   (`RefreshPolicy.standard`), scheduled at signing time so they fire even
   if Harbor never runs again.
