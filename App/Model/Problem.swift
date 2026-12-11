@@ -60,7 +60,7 @@ struct Problem: Identifiable, Equatable {
             self.init(title: "Apple didn't accept that", detail: message)
         case ServerError.badServerResponse, ServerError.invalidResponseFormat, ServerError.missingKey:
             self.init(title: "Apple didn't answer as expected", detail: "Try again in a few minutes.")
-        case AnisetteError.badServerResponse, AnisetteError.allServersFailed, ServerAnisette.Failure.noServers:
+        case AnisetteError.badServerResponse, AnisetteError.allServersFailed:
             self.init(
                 title: "Sign-in service unavailable",
                 detail: "Harbor couldn't reach the service it uses to sign in to Apple. Try again in a few minutes.")
@@ -100,6 +100,8 @@ struct Problem: Identifiable, Equatable {
             self.init(title: "Unsafe file", detail: "Harbor didn't unpack this file. (\(policy))")
         case GuestLibraryError.unsupportedArchitecture:
             self.init(title: "Can't run this app", detail: "It isn't built for iPhone.")
+        case GuestLibraryError.unsupportedExecutable(let reason):
+            self.init(title: "Can't run this app", detail: "Harbor can't prepare this app's code to run inside it. (\(reason))")
         case ServerAnisette.Failure.allServersFailed(let failures):
             let each = failures.map { "\($0.host) \($0.reason)" }.formatted(.list(type: .and))
             self.init(

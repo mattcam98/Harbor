@@ -51,6 +51,4 @@ public enum SelfPairing {
 public enum SelfPairingError: Error, Equatable, Sendable {
     /// The pairing finished but did not return a RemotePairing-only record.
     case notARemotePairingRecord
-    /// This version of iOS cannot pair with itself.
-    case unsupportedSystem
 }

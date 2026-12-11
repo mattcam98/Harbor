@@ -43,7 +43,23 @@ enum GuestIcon {
             best = HarborCatalogIcon.iconInCatalog(
                 at: url.appendingPathComponent("Assets.car"), named: names.reversed())
         }
-        return best
+        return best.map(fitted)
+    }
+
+    /// The largest an icon is drawn, in points: the picture a guest starts
+    /// with (`LaunchPlaceholder`), with room to spare.
+    static let largestSide: CGFloat = 120
+
+    /// `image` no larger than Harbor draws it. Apps ship 1024-pixel icons,
+    /// about 4 MB each once decoded; the Library keeps every one it shows.
+    private static func fitted(_ image: UIImage) -> UIImage {
+        let format = UIGraphicsImageRendererFormat.preferred()
+        let pixels = image.size.width * image.scale
+        guard pixels > largestSide * format.scale, image.size.width > 0 else { return image }
+        let size = CGSize(width: largestSide, height: largestSide * image.size.height / image.size.width)
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
     }
 
     /// Whether `file` is one of the images an app's icon `name` stands for:

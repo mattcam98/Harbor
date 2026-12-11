@@ -28,6 +28,8 @@ final class FakePortal: DeveloperPortalAPI, @unchecked Sendable {
     }
 
     private let lock = NSLock()
+    /// What every sign-in throws, when set.
+    var signInRefusal: (any Error)?
     private var certificates: [X509Certificate]
     private var appIDs: [AppID]
     /// Profiles deleted so far, by identifier.
@@ -154,6 +156,7 @@ final class FakePortal: DeveloperPortalAPI, @unchecked Sendable {
     func authenticate(appleID unsanitizedAppleID: String, password: String, anisetteData: AnisetteData, xcodeVersion: String, machinePassword: String?, accountRepairHandler: DeveloperPortal.AccountRepairHandler, verificationHandler: DeveloperPortal.VerificationHandler?) async throws -> AuthSession {
         try lock.withLock {
             recorded.append(.authenticate(appleID: unsanitizedAppleID, password: password))
+            if let refusal = signInRefusal { throw refusal }
             guard !authTokens.isEmpty else { throw Unsupported() }
             let session = Session(
                 dsid: "dsid-1", authToken: authTokens.removeFirst(),

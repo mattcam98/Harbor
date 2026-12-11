@@ -163,6 +163,42 @@ final class FakeAnisette: AnisetteProviding, @unchecked Sendable {
         #expect(try await service(portal).restore()?.session.authToken == "token-2")
     }
 
+    @Test func renewingWhenTheTeamIsGoneAsksToSignIn() async throws {
+        let gone = Team(identifier: "GONE", name: "Gone", type: .free)
+        let portal = FakePortal(teams: [FakePortal.team, gone])
+        _ = try await service(portal).signIn(
+            appleID: "user@example.com", password: Redacted("hunter2"), rememberPassword: true,
+            verification: nil, selectTeam: { _ in gone })
+        let withoutIt = FakePortal(teams: [FakePortal.team])
+
+        await #expect(throws: AccountError.signInRequired) {
+            try await service(withoutIt).renewSession(verification: nil)
+        }
+    }
+
+    @Test func aPasswordAppleRejectsIsForgottenNotRetried() async throws {
+        let portal = FakePortal(teams: [FakePortal.team])
+        _ = try await service(portal).signIn(
+            appleID: "user@example.com", password: Redacted("hunter2"), rememberPassword: true,
+            verification: nil, selectTeam: { $0.first })
+        portal.signInRefusal = DeveloperPortalError.incorrectCredentials()
+
+        await #expect(throws: AccountError.signInRequired) {
+            try await service(portal).renewSession(verification: nil)
+        }
+        #expect(try secrets.read(.applePassword) == nil)
+    }
+
+    @Test func recognisesApplesEndOfTheSession() {
+        #expect(AccountService.isSessionRejected(
+            ServerError.underlyingError(code: 1100, message: "Your session has expired. Please log in.")))
+        #expect(AccountService.isSessionRejected(
+            ServerError.underlyingError(code: -1, message: "Authentication credentials are missing or invalid.")))
+        #expect(!AccountService.isSessionRejected(
+            ServerError.underlyingError(code: 37, message: "Maximum App ID limit reached.")))
+        #expect(!AccountService.isSessionRejected(URLError(.timedOut)))
+    }
+
     // MARK: Apple refusing the machine
 
     @Test func applesRefusalOfTheMachineIsNotAnAccountProblem() {

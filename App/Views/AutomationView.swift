@@ -1,6 +1,5 @@
 import AppIntents
 import SwiftUI
-import UIKit
 
 /// Sets up a daily Shortcuts automation that renews Harbor.
 ///
@@ -9,7 +8,8 @@ import UIKit
 /// automation, so the user creates that; this walks them through it and
 /// checks it ran.
 struct AutomationView: View {
-    @Bindable var model: AppModel
+    let model: AppModel
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         List {
@@ -114,6 +114,6 @@ struct AutomationView: View {
 
     private func open(_ address: String) {
         guard let url = URL(string: address) else { return }
-        UIApplication.shared.open(url)
+        openURL(url)
     }
 }

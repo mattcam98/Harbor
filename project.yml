@@ -120,7 +120,7 @@ targets:
         # here, plus YouTube's Cast receiver, which LiveContainer lacks.
         NSBonjourServices: &bonjour
           # iOS 27 pairing: Harbor advertises itself as a pairable host so
-          # this iPhone can pair with it from Settings (App/PhonePairing.swift).
+          # this iPhone can pair with it from Settings (App/Model/PhonePairing.swift).
           - _remotepairing-pairable-host._tcp
           - _remotepairing._tcp
           - _apple-mobdev2._tcp
@@ -198,12 +198,12 @@ targets:
         # the guest leaves the screen. Harbor itself plays nothing, so this
         # keeps nothing alive on its own.
         # fetch and processing: renewing and looking for updates when iOS
-        # gives Harbor time (App/BackgroundWork.swift).
+        # gives Harbor time (App/System/BackgroundWork.swift).
         UIBackgroundModes: [audio, fetch, processing]
         BGTaskSchedulerPermittedIdentifiers: [harbor.renew, harbor.check]
         # A guest is drawn inside Harbor's window, so it can only turn as far
         # as Harbor does. Harbor narrows this to what the guest on screen
-        # supports (App/GuestOrientation.swift).
+        # supports (App/System/GuestOrientation.swift).
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft

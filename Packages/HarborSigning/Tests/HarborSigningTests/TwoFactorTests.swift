@@ -90,21 +90,3 @@ import Testing
         }
     }
 }
-
-@Suite struct InlinePayloadTests {
-    @Test func unwrapsTheArchive() throws {
-        let archive = Data([0x50, 0x4b, 0x03, 0x04, 0xff])
-        let document = try JSONSerialization.data(withJSONObject: [
-            "s": "a digest that is deliberately ignored",
-            "l": archive.base64EncodedString(),
-        ])
-        #expect(try OnDeviceAnisette.archive(fromInlinePayload: document) == archive)
-    }
-
-    @Test(arguments: [#"{"s":"x"}"#, #"{"l":""}"#, #"{"l":"!!!"}"#, "not json"])
-    func rejectsDocumentsWithoutAPayload(_ text: String) {
-        #expect(throws: OnDeviceAnisette.PayloadError.malformed) {
-            try OnDeviceAnisette.archive(fromInlinePayload: Data(text.utf8))
-        }
-    }
-}

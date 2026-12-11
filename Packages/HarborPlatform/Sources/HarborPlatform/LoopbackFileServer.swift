@@ -44,6 +44,8 @@ public final class LoopbackFileServer: @unchecked Sendable {
 
     /// Starts listening and returns the address of the file.
     public func start() async throws -> URL {
+        // At most one listener at a time.
+        stop()
         let parameters = NWParameters.tcp
         parameters.acceptLocalOnly = true
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
@@ -63,9 +65,15 @@ public final class LoopbackFileServer: @unchecked Sendable {
             listener.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
-                    guard let port = listener.port?.rawValue else { return }
-                    resumed.run { continuation.resume(returning: port) }
+                    if let port = listener.port?.rawValue {
+                        resumed.run { continuation.resume(returning: port) }
+                    } else {
+                        listener.cancel()
+                        resumed.run { continuation.resume(throwing: Failure.couldNotStart("no port")) }
+                    }
                 case .failed(let error):
+                    // Cancelled, so it lets go of itself and its handlers.
+                    listener.cancel()
                     resumed.run { continuation.resume(throwing: Failure.couldNotStart(error.localizedDescription)) }
                 case .cancelled:
                     resumed.run { continuation.resume(throwing: Failure.couldNotStart("stopped")) }

@@ -41,7 +41,7 @@ private func app(_ id: String, expiresIn interval: TimeInterval, isHost: Bool = 
 
     @Test func noAppsMeansAnEmptyPlan() {
         let plan = planner.plan(apps: [], now: now)
-        #expect(plan == RefreshPlan(due: [], expired: [], nextCheck: nil, reminders: []))
+        #expect(plan == RefreshPlan(due: [], expired: [], nextCheck: nil))
     }
 
     @Test func theLeadTimeBoundaryIsDue() {
@@ -50,28 +50,9 @@ private func app(_ id: String, expiresIn interval: TimeInterval, isHost: Bool = 
         #expect(plan.nextCheck == nil)
     }
 
-    @Test func schedulesOnlyFutureReminders() {
-        let plan = planner.plan(apps: [app("a", expiresIn: day)], now: now)
-        // 48 h and 24 h before expiry are not in the future; 2 h before is.
-        #expect(plan.reminders == [
-            ExpiryReminder(
-                identifier: "expiry.a.7200",
-                bundleIdentifier: "a",
-                fireDate: now.addingTimeInterval(22 * hour),
-                timeBeforeExpiry: 2 * hour
-            )
-        ])
-    }
-
-    @Test func remindersAreOrderedAndStable() {
-        let apps = [app("b", expiresIn: 7 * day), app("a", expiresIn: 7 * day)]
-        let first = planner.plan(apps: apps, now: now)
-        let second = planner.plan(apps: apps.reversed(), now: now)
-
-        #expect(first == second)
-        #expect(first.reminders.count == 6)
-        #expect(first.reminders.map(\.fireDate) == first.reminders.map(\.fireDate).sorted())
-        #expect(first.reminders.first?.identifier == "expiry.a.172800")
+    @Test func thePlanIsStable() {
+        let apps = [app("b", expiresIn: day), app("a", expiresIn: day)]
+        #expect(planner.plan(apps: apps, now: now) == planner.plan(apps: apps.reversed(), now: now))
     }
 }
 

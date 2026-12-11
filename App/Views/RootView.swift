@@ -94,7 +94,7 @@ struct RootView: View {
         }
         .alert(
             "Add This Source?",
-            isPresented: Binding(get: { model.linkedSource != nil }, set: { if !$0 { model.linkedSource = nil } }),
+            isPresented: $model.linkedSource.isPresent,
             presenting: model.linkedSource
         ) { address in
             Button("Add") {
@@ -113,7 +113,7 @@ struct RootView: View {
         }
         .alert(
             "Certificate Password",
-            isPresented: Binding(get: { pendingCertificate != nil }, set: { if !$0 { pendingCertificate = nil } }),
+            isPresented: $pendingCertificate.isPresent,
             presenting: pendingCertificate
         ) { url in
             SecureField("Password", text: $certificatePassword)
@@ -126,13 +126,24 @@ struct RootView: View {
         } message: { _ in
             Text("Enter the password you chose when you exported it.")
         }
-        .sheet(item: Binding(get: { model.revocationRequest }, set: { _ in })) { request in
+        // Closing the sheet any way at all answers it, so an install never
+        // waits on a question that is no longer on screen.
+        .sheet(item: Binding(
+            get: { model.revocationRequest },
+            set: { if $0 == nil, model.revocationRequest != nil { model.answerRevocation(.cancel) } }
+        )) { request in
             RevocationView(certificates: request.certificates) { decision in
                 model.answerRevocation(decision)
             }
         }
-        .alert(item: $model.problem) { problem in
-            Alert(title: Text(problem.title), message: Text(problem.detail))
+        .alert(
+            model.problem?.title ?? "",
+            isPresented: $model.problem.isPresent,
+            presenting: model.problem
+        ) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { problem in
+            Text(problem.detail)
         }
         .alert(
             "Verification Code",
@@ -163,6 +174,7 @@ struct RootView: View {
         }
         .safeAreaInset(edge: .bottom) {
             ActivityBanner(model: model)
+                .animation(.snappy, value: model.activity == nil)
         }
     }
 

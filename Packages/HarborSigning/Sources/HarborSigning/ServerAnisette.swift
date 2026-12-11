@@ -72,7 +72,7 @@ struct SideSignAnisetteServerClient: AnisetteServerClient {
 ///
 /// Why this exists. From 12 October 2026 Apple refuses sign-in when the
 /// machine identity was made by the emulated provisioning libraries
-/// (`OnDeviceAnisette`, and the older anisette servers), with -80045. Some
+/// (which Harbor ran on the iPhone before, and the older anisette servers), with -80045. Some
 /// servers now make the identity on a real Mac instead, and Apple accepts
 /// those: measured on 19 October 2026 with an Apple ID that cannot exist,
 /// `mac-ani.jkcoxson.com` and `ani3.stikstore.app` got an answer about the
@@ -150,6 +150,9 @@ public struct ServerAnisette: AnisetteProviding {
         var failures: [ServerFailure] = []
 
         for server in ordered(holding: stored?.server) {
+            // Stopped, not failed: no other server is tried, and nothing is
+            // reported as an outage.
+            try Task.checkCancellation()
             let state = stored.flatMap { $0.server == server ? $0 : nil } ?? State(server: server, identifier: UUID())
             do {
                 return try await generate(state)
@@ -159,9 +162,11 @@ public struct ServerAnisette: AnisetteProviding {
                 do {
                     return try await generate(State(server: server, identifier: UUID()))
                 } catch {
+                    try Task.checkCancellation()
                     failures.append(Self.failure(at: server, error))
                 }
             } catch {
+                try Task.checkCancellation()
                 failures.append(Self.failure(at: server, error))
             }
         }

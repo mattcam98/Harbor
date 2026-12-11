@@ -295,7 +295,7 @@ guest. D4 is the boundary for credentials. Only install apps you trust.
 
 - `BGAppRefreshTask` and `BGProcessingTask` request a run from 48 hours before
   the earliest expiry. iOS may or may not grant it. Built 1 December 2026
-  (`App/BackgroundWork.swift`): `harbor.renew` renews what is due, quietly,
+  (`App/System/BackgroundWork.swift`): `harbor.renew` renews what is due, quietly,
   without counting as the automation's run; `harbor.check` looks for app
   updates every six hours or so and notifies once per new version. The
   identifiers are fixed, because Harbor Setup changes the bundle
@@ -337,6 +337,16 @@ guest. D4 is the boundary for credentials. Only install apps you trust.
   made safe to repeat rather than resumed: replacing an app is one swap
   (`GuestLibrary.install`), an unsigned app is signed when opened, and
   renewing again finishes a renewal.
+- Renewing one item doesn't stop the rest (11 December 2026): an app that
+  can't be renewed is reported after the others are done, while problems
+  that pass (VPN off, no answer) stop the run and retry it whole. When
+  Apple ends the session, Harbor signs in again once with the password, if
+  the user chose Remember Password (`AppModel.withAccount`); a two-factor
+  question is asked only while Harbor is on screen. Each Home Screen app
+  records the certificate it was signed with, and is renewed only while
+  that certificate is on the team: profiles alone don't make an app
+  launch whose signature iOS no longer trusts. A background task that
+  runs out of time is completed at once, so iOS doesn't end Harbor for it.
 
 ## 6. Modules
 
@@ -462,7 +472,7 @@ Vendor/              pinned upstream engines
     shows, and the app gets a RemotePairing record for that phone. This is
     minimuxer's `wirelessPair.start` (`pairable_host_prepare`,
     `pairable_host_accept_fd`), vendored, and called through
-    `SelfPairingHost` (App/PhonePairing.swift).
+    `SelfPairingHost` (App/Model/PhonePairing.swift).
   - Shipped by others: StikPair (v1.2.0, "creates a pairing file on-device",
     iOS 27 only) and SideInstaller (1.5.3), whose notes report, on an
     iPhone with iOS 27 (30 September 2026), the RemotePairing tunnel over

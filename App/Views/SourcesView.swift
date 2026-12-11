@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The Sources tab: the app lists the user has added.
 struct SourcesView: View {
-    @Bindable var model: AppModel
+    let model: AppModel
 
     @State private var isAdding = false
     @State private var address = ""
@@ -72,7 +72,7 @@ struct SourcesView: View {
 
 /// The apps one source lists.
 struct SourceView: View {
-    @Bindable var model: AppModel
+    let model: AppModel
     let source: SavedSource
 
     @State private var catalogue: SourceCatalogue?
@@ -209,7 +209,7 @@ struct SourceAppIcon: View {
 
 /// One app from a source, and the versions it can be added in.
 struct SourceAppView: View {
-    @Bindable var model: AppModel
+    let model: AppModel
     let app: SourceCatalogue.App
     let source: SavedSource
 
@@ -269,7 +269,7 @@ struct SourceAppView: View {
         .navigationBarTitleDisplayMode(.inline)
         .alert(
             "Add \(app.name)?",
-            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+            isPresented: $pending.isPresent,
             presenting: pending
         ) { version in
             Button("Add") { model.startAdding(version, of: app, from: source) }

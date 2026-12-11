@@ -73,7 +73,7 @@ public final class MinimuxerTransport: DeviceTransport, @unchecked Sendable {
         try await translating {
             try await core.start(
                 pairingFile: pairingFile.expose(),
-                mountPath: diskImageDirectory.absoluteString,
+                mountPath: diskImageDirectory.path,
                 preferred: preferred
             )
         }

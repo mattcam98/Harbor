@@ -62,7 +62,7 @@ public enum LibraryValidation {
             return .accepted
         }
 
-        let detail = String(cString: message)
+        let detail = String(decoding: message.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
         return .rejected(
             stage: .libraryValidation,
             code: code,

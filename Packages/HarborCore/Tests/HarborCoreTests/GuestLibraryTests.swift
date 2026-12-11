@@ -297,7 +297,7 @@ import Testing
         #expect(throws: GuestLibraryError.missingExecutable) {
             try library.install(appBundleAt: stage(executable: nil))
         }
-        #expect(throws: MachOError.notMachO) {
+        #expect(throws: GuestLibraryError.notAnApp) {
             try library.install(appBundleAt: stage(executable: Data("#!/bin/sh".utf8)))
         }
         #expect(try library.apps().isEmpty)

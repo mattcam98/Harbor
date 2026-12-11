@@ -174,6 +174,12 @@ func askPassword(_ question: String) -> Redacted<String>? {
 
 // MARK: Commands
 
+/// Files for this run only, removed however it ends.
+enum Scratch {
+    static let anisette = FileManager.default.temporaryDirectory
+        .appendingPathComponent("harbor-setup-anisette-\(UUID().uuidString)", isDirectory: true)
+}
+
 /// This Mac's own machine identity, or, when macOS won't give one because
 /// no Apple Account is signed in, one from the servers the iPhone app uses.
 /// Decided once, so the whole run shows Apple the same machine: the server
@@ -184,9 +190,7 @@ func machineIdentity(secrets: any SecretStore) async throws -> any AnisetteProvi
         return mac
     }
     print("This Mac isn't signed in to an Apple Account, so Harbor is using an anisette server instead.")
-    let directory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("harbor-setup-anisette-\(UUID().uuidString)", isDirectory: true)
-    let server = ServerAnisette(directory: directory, secrets: secrets)
+    let server = ServerAnisette(directory: Scratch.anisette, secrets: secrets)
     do {
         _ = try await server.anisetteData()
     } catch {
@@ -213,6 +217,11 @@ func check() async throws {
         exit(2)
     } catch let error as URLError {
         throw Failure(explain(error))
+    } catch let error where error is ServerAnisette.Failure || error is AnisetteError {
+        // No machine identity to show Apple: Apple was never asked.
+        throw Failure(explain(error))
+    } catch ServerError.badServerResponse {
+        throw Failure("Apple's sign-in service didn't answer properly. Try again later.")
     } catch {
         // Any answer about the account means the request itself was accepted.
         print("Apple accepts sign-ins from this Mac.")
@@ -314,8 +323,11 @@ func install(ipa: URL, tool: DeviceTool, appleID given: String?, iPad: Bool) asy
     // it runs. The file exists only for the moment it takes to carry over.
     if let identity = try identities.load() {
         let file = work.appendingPathComponent("identity.p12")
-        FileManager.default.createFile(
+        guard FileManager.default.createFile(
             atPath: file.path, contents: try identity.exportP12(), attributes: [.posixPermissions: 0o600])
+        else {
+            throw Failure("Couldn't write the signing certificate to hand to Harbor, in \(work.path).")
+        }
         defer { try? FileManager.default.removeItem(at: file) }
         try tool.run(["give-identity", file.path, "--bundle-id", installed.installedBundleIdentifier])
     }
@@ -335,6 +347,8 @@ func value(after flag: String, in arguments: [String]) -> String? {
     guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else { return nil }
     return arguments[index + 1]
 }
+
+atexit { try? FileManager.default.removeItem(at: Scratch.anisette) }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
 let usage = """

@@ -121,7 +121,8 @@ public struct InstallPipeline: Sendable {
             targets: targets.map { .init(bundleIdentifier: $0.bundleIdentifier, name: $0.name) },
             expiry: Self.earliestExpiry(of: profiles),
             installedAt: now,
-            unavailableCapabilities: provisioned.unavailableCapabilities.sorted()
+            unavailableCapabilities: provisioned.unavailableCapabilities.sorted(),
+            signingCertificateSerial: identity.certificate.serialNumber
         )
     }
 
@@ -133,10 +134,11 @@ public struct InstallPipeline: Sendable {
         deviceType: DeviceType,
         now: Date = Date()
     ) async throws -> InstalledApp {
+        // The certificate the app was signed with must still be on the
+        // team; for older records, which don't say, the one Harbor holds.
         let certificates = try await portal.fetchCertificates(for: account.team, session: account.session)
-        guard
-            let identity = try identities.load(),
-            certificates.contains(where: { CertificateProvisioner.sameSerial($0, identity.certificate) })
+        guard let serial = try app.signingCertificateSerial ?? identities.load()?.certificate.serialNumber,
+              certificates.contains(where: { CertificateProvisioner.sameSerial($0.serialNumber, serial) })
         else {
             throw InstallError.reinstallRequired
         }

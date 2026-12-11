@@ -45,8 +45,9 @@ struct Services: Sendable {
             .appendingPathComponent("Harbor", isDirectory: true)
         try fileManager.createDirectory(at: support, withIntermediateDirectories: true)
 
-        // No guest apps run in this build, so the default keychain group is
-        // acceptable. A host-only group is required before any guest does.
+        // The default group is the first in Harbor's entitlements, its own.
+        // LiveProcess, where guests beside Harbor run, does not have it; an
+        // app opened full screen runs as Harbor (ARCHITECTURE.md, D4a).
         let secrets = KeychainSecretStore(configuration: .init(hostOnlyAccessGroup: nil))
         let portal = DeveloperPortal.shared
         // Apple refuses machine identities made on the phone (-80045), so

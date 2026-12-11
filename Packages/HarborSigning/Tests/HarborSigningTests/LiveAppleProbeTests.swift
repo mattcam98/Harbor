@@ -28,26 +28,12 @@ import Testing
         defer { try? FileManager.default.removeItem(at: directory) }
         let secrets = InMemorySecretStore()
 
-        // The libraries the app used before it moved to anisette servers,
-        // pinned to the archive as served on 13 October 2026 (trust on first
-        // use: no authoritative hash is published). The libraries inside hash to
-        //   libCoreADI.so            48aa3fca97c3655229adab617e4eb455964ed6dbb25a25ca0fc5d8dd408af62d
-        //   libstoreservicescore.so  bd335e6963ba5ae2f5babca613435ad56d2660a9aee37df35f876c458d105ce4
-        // which can be checked against a copy extracted from Apple's own app.
-        let anisette = OnDeviceAnisette(
-            release: AnisetteLibraryRelease(
-                url: URL(string: "https://zzz.haus/oda.json")!,
-                sha256: ContentDigest(hex: "a2f9aeef4cc31efda69ecdceeadd0f1bbd04199e6339b880636c14a3ecba2b96")!,
-                size: 2_609_673
-            ),
-            directory: directory,
-            secrets: secrets,
-            download: OnDeviceAnisette.inlinePayloadDownload
-        )
+        // The same anisette servers the app signs in through.
+        let anisette = ServerAnisette(directory: directory, secrets: secrets)
 
         do {
             _ = try await anisette.anisetteData()
-            print("PROBE anisette: generated on this machine")
+            print("PROBE anisette: from \(ServerAnisette.defaultServers.map(\.absoluteString))")
         } catch {
             print("PROBE anisette FAILED: \(String(reflecting: error))")
             throw error

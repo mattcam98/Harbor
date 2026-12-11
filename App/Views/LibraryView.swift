@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The Apps tab: what's left to set up, how long Harbor has, and the apps.
 struct LibraryView: View {
-    @Bindable var model: AppModel
+    let model: AppModel
     @Environment(Router.self) private var router
     @State private var removing: GuestApp?
     /// Updates waiting for the user to confirm them.
@@ -35,7 +35,7 @@ struct LibraryView: View {
         .task { await model.checkForUpdatesIfDue() }
         .alert(
             UpdatePrompt.title(confirming ?? []),
-            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+            isPresented: $confirming.isPresent,
             presenting: confirming
         ) { chosen in
             Button(chosen.count == 1 ? "Update" : "Update All") { model.startUpdating(chosen) }
@@ -45,11 +45,11 @@ struct LibraryView: View {
         }
         .confirmationDialog(
             "Remove \(removing?.name ?? "app")?",
-            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            isPresented: $removing.isPresent,
             titleVisibility: .visible,
             presenting: removing
         ) { guest in
-            Button("Remove", role: .destructive) { model.removeGuest(guest) }
+            Button("Remove", role: .destructive) { Task { await model.removeGuest(guest) } }
         } message: { _ in
             Text("Its data is deleted too.")
         }

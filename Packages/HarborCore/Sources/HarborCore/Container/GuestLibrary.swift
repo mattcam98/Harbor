@@ -44,6 +44,9 @@ public enum GuestLibraryError: Error, Equatable, Sendable {
     case encrypted
     /// No 64-bit ARM code to run.
     case unsupportedArchitecture
+    /// The executable is laid out in a way Harbor can't prepare to run;
+    /// `reason` says how.
+    case unsupportedExecutable(String)
     /// An update was expected to be the app with `expected`, and the
     /// download is another app. Nothing was replaced.
     case differentApp(expected: String, found: String)
@@ -154,21 +157,15 @@ public struct GuestLibrary: Sendable {
         guard fileManager.fileExists(atPath: executable.path) else {
             throw GuestLibraryError.missingExecutable
         }
-        if try GuestExecutable.isEncrypted(fileAt: executable) {
-            throw GuestLibraryError.encrypted
-        }
-
-        // Writing a new file, not editing in place, also gives it a new
-        // inode: the kernel caches code signatures per file and kills a
-        // process that maps one whose contents changed underneath it.
-        let patched: (file: Data, warnings: GuestExecutable.Warnings)
+        let warnings: GuestExecutable.Warnings
         do {
-            patched = try GuestExecutable.patch(
-                Data(contentsOf: executable), name: executableName, injectTweakLoader: true)
-        } catch MachOError.unsupported {
-            throw GuestLibraryError.unsupportedArchitecture
+            if try GuestExecutable.isEncrypted(fileAt: executable) {
+                throw GuestLibraryError.encrypted
+            }
+            warnings = try GuestExecutable.patchFile(at: executable, name: executableName, injectTweakLoader: true)
+        } catch let error as MachOError {
+            throw Self.libraryError(error)
         }
-        try patched.file.write(to: executable, options: .atomic)
         try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
 
         try Self.fixUpARM64eLibraries(in: source)
@@ -193,13 +190,13 @@ public struct GuestLibrary: Sendable {
             engineInfo["LCContainers"] = [["folderName": container, "name": container]]
         }
 
-        let canInject = !patched.warnings.contains(.noSpaceForTweakLoader)
+        let canInject = !warnings.contains(.noSpaceForTweakLoader)
         engineInfo["LCPatchRevision"] = Self.patchRevision
         if !canInject {
             engineInfo["LCTweakLoaderCantInject"] = true
             engineInfo["dontInjectTweakLoader"] = true
         }
-        if patched.warnings.contains(.segmentCountMismatch) {
+        if warnings.contains(.segmentCountMismatch) {
             engineInfo["segCountMismatch"] = true
         }
         if let version = Self.sdkVersionToReport(forExecutableAt: executable) {
@@ -262,27 +259,41 @@ public struct GuestLibrary: Sendable {
             }
     }
 
+    /// What a problem with an app's executable means for adding the app.
+    private static func libraryError(_ error: MachOError) -> GuestLibraryError {
+        switch error {
+        case .notMachO, .truncated: .notAnApp
+        case .unsupported(GuestExecutable.noARM64Slice): .unsupportedArchitecture
+        case .unsupported(let reason): .unsupportedExecutable(reason)
+        }
+    }
+
     /// Removes the app. Its data containers go too unless `keepingData`.
     public func remove(_ app: GuestApp, keepingData: Bool = false) throws {
         let fileManager = FileManager.default
         let bundle = bundleURL(of: app)
+        // Read before the bundle that lists them goes.
+        let dataContainers = keepingData ? [] : containerFolders(of: app)
 
-        if !keepingData,
-           let engineInfo = try? Self.readPropertyList(bundle.appendingPathComponent("LCAppInfo.plist")),
-           let records = engineInfo["LCContainers"] as? [[String: Any]] {
-            for record in records {
-                // Folder names come from a file inside the guest's own bundle.
-                guard let folder = record["folderName"] as? String, Identifier.isPathComponent(folder) else {
-                    continue
-                }
-                let container = containers.appendingPathComponent(folder, isDirectory: true)
-                if fileManager.fileExists(atPath: container.path) {
-                    try fileManager.removeItem(at: container)
-                }
+        // The app first, then its data: removal cut short leaves data no app
+        // uses, which Storage offers to delete, never an app that is still
+        // listed with part of it or its data gone. Moving it aside is one
+        // step; deleting what it holds is many, so that comes after.
+        if fileManager.fileExists(atPath: bundle.path) {
+            let aside = fileManager.temporaryDirectory
+                .appendingPathComponent("harbor-removed-\(UUID().uuidString)", isDirectory: true)
+            if (try? fileManager.moveItem(at: bundle, to: aside)) != nil {
+                // Left over if cut short, and cleaned up as other leftovers are.
+                try? fileManager.removeItem(at: aside)
+            } else {
+                try fileManager.removeItem(at: bundle)
             }
         }
-        if fileManager.fileExists(atPath: bundle.path) {
-            try fileManager.removeItem(at: bundle)
+        for folder in dataContainers {
+            let container = containers.appendingPathComponent(folder, isDirectory: true)
+            if fileManager.fileExists(atPath: container.path) {
+                try fileManager.removeItem(at: container)
+            }
         }
     }
 
@@ -344,9 +355,11 @@ public struct GuestLibrary: Sendable {
                 continue
             }
 
-            // Not every such file is a fat Mach-O; those are left as they are.
+            // Only a fat Mach-O can change, and most libraries are thin:
+            // four bytes decide, rather than reading each one whole.
             guard
-                let original = try? Data(contentsOf: library),
+                isFatMachO(library),
+                let original = try? Data(contentsOf: library, options: .alwaysMapped),
                 let fixed = try? GuestExecutable.fixUpARM64eSlices(original),
                 fixed != original
             else {
@@ -358,6 +371,14 @@ public struct GuestLibrary: Sendable {
                 try fileManager.setAttributes([.posixPermissions: permissions], ofItemAtPath: library.path)
             }
         }
+    }
+
+    /// Whether the file at `url` starts with the fat Mach-O magic.
+    static func isFatMachO(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        guard let head = try? handle.read(upToCount: 4), head.count == 4 else { return false }
+        return head.reduce(0) { $0 << 8 | UInt32($1) } == MachO.fatMagic
     }
 
     private static func displayName(from info: [String: Any], fallback: String) -> String {

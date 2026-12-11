@@ -114,10 +114,12 @@ final class GuestSessions {
         controller.terminate()
     }
 
-    /// Hands a URL to a running guest and brings it forward.
-    func open(_ url: String, in id: String) {
-        controllers[id]?.openURL(url)
-        show(id)
+    /// Closes every session of `guest`: before its code is replaced or
+    /// removed, or it is opened as the whole app.
+    func close(_ guest: GuestApp) {
+        for session in running where session.guest.folderName == guest.folderName {
+            close(session.id)
+        }
     }
 
     private func ended(_ id: String) {

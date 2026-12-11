@@ -194,6 +194,8 @@ public enum GuestExecutable {
         return false
     }
 
+    static let noARM64Slice = "no 64-bit ARM slice"
+
     /// Turns an executable into a loadable library, in every 64-bit ARM slice.
     ///
     /// - Parameters:
@@ -205,16 +207,39 @@ public enum GuestExecutable {
         injectTweakLoader: Bool
     ) throws -> (file: Data, warnings: Warnings) {
         var bytes = MachOBytes(bytes: Array(file))
-        var warnings: Warnings = []
+        let warnings = try patch(&bytes, name: name, injectTweakLoader: injectTweakLoader)
+        return (Data(bytes.bytes), warnings)
+    }
 
+    /// Patches the executable at `url` as `patch` does, holding one working
+    /// copy of what can be hundreds of megabytes rather than two.
+    ///
+    /// The result is a new file, not the old one edited: that also gives it
+    /// a new inode, and the kernel caches code signatures per file and kills
+    /// a process that maps one whose contents changed underneath it.
+    @discardableResult
+    public static func patchFile(at url: URL, name: String, injectTweakLoader: Bool) throws -> Warnings {
+        var bytes = MachOBytes(bytes: Array(try Data(contentsOf: url, options: .alwaysMapped)))
+        let warnings = try patch(&bytes, name: name, injectTweakLoader: injectTweakLoader)
+        try bytes.bytes.withUnsafeBytes { buffer in
+            guard let base = buffer.baseAddress else { throw MachOError.truncated }
+            // Written from the working copy itself, which outlives the write.
+            try Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: base), count: buffer.count, deallocator: .none)
+                .write(to: url, options: .atomic)
+        }
+        return warnings
+    }
+
+    private static func patch(_ bytes: inout MachOBytes, name: String, injectTweakLoader: Bool) throws -> Warnings {
+        var warnings: Warnings = []
         let slices = try bytes.slices().filter { $0.is64Bit && $0.cpuType == MachO.cpuTypeARM64 }
-        guard !slices.isEmpty else { throw MachOError.unsupported("no 64-bit ARM slice") }
+        guard !slices.isEmpty else { throw MachOError.unsupported(noARM64Slice) }
 
         for slice in slices {
             warnings.formUnion(
                 try patch(slice: slice, in: &bytes, name: name, injectTweakLoader: injectTweakLoader))
         }
-        return (Data(bytes.bytes), warnings)
+        return warnings
     }
 
     /// Marks arm64e slices of a fat library as `LIB64`, in both the slice
@@ -458,7 +483,13 @@ public enum GuestExecutable {
 
         try bytes.setUInt32(MachO.Command.idDylib, at: command.offset)
         try writeLibraryFields(at: command.offset, in: &bytes)
-        let fitting = String(decoding: name.utf8.prefix(room - 1), as: UTF8.self)
+        // Whole characters only: a cut through one would add a replacement
+        // character, three bytes, and then not fit.
+        var fitting = ""
+        for scalar in name.unicodeScalars {
+            guard fitting.utf8.count + String(scalar).utf8.count <= room - 1 else { break }
+            fitting.unicodeScalars.append(scalar)
+        }
         try bytes.setCString(fitting, at: command.offset + MachO.dylibCommandSize, length: room)
     }
 

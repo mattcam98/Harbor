@@ -61,7 +61,12 @@ public actor RemotePairingPortFinder {
     public init(
         defaults: UserDefaults = .standard,
         probe: @escaping Probe = { address, ports in
-            RemotePairingPortFinder.tcpProbe(address: address, ports: ports)
+            // It waits in poll(): off the threads Swift's tasks share.
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(returning: RemotePairingPortFinder.tcpProbe(address: address, ports: ports))
+                }
+            }
         },
         tunnelAddresses: @escaping @Sendable () -> [String] = { RemotePairingPortFinder.vpnPeerAddresses() },
         now: @escaping @Sendable () -> Date = { Date() }

@@ -112,6 +112,12 @@ public enum UpdateFinder {
         else {
             return nil
         }
+        // Already installed from this listing. A source may write the
+        // version differently from the app itself ("2.5.1" for 2.5, or
+        // "454.0.0 (123)"), and that is not a newer one.
+        if match == .recorded, origin?.version == offer.version {
+            return nil
+        }
         return AppUpdate(
             guest: guest,
             source: read.source,

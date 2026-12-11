@@ -8,7 +8,7 @@ import SwiftUI
 /// clean-ups worth doing, then the apps, largest first. Clearing what can
 /// be made again takes one tap; deleting data asks first.
 struct StorageView: View {
-    @Bindable var model: AppModel
+    let model: AppModel
     @State private var confirmingUnusedData = false
 
     /// Below this a clean-up is not worth suggesting.
@@ -111,6 +111,8 @@ struct StorageView: View {
                 ) {
                     Task { await model.cleanUp(.temporaryFiles) }
                 }
+                // Sizes from before measuring again are out of date.
+                .disabled(model.isMeasuringStorage)
             }
             if caches {
                 SuggestionRow(
@@ -123,6 +125,7 @@ struct StorageView: View {
                 ) {
                     Task { await model.cleanUp(.caches) }
                 }
+                .disabled(model.isMeasuringStorage)
             }
             if unused {
                 SuggestionRow(
@@ -136,6 +139,7 @@ struct StorageView: View {
                 ) {
                     confirmingUnusedData = true
                 }
+                .disabled(model.isMeasuringStorage)
                 // On the row, so that where it shows as a popover it points here.
                 .confirmationDialog(
                     "Delete Data from Removed Apps?",
@@ -193,7 +197,7 @@ struct StorageView: View {
 
 /// One app's share, and what can be done about it.
 private struct StorageAppView: View {
-    @Bindable var model: AppModel
+    let model: AppModel
     let folderName: String
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingRemoval = false
@@ -232,7 +236,7 @@ private struct StorageAppView: View {
                     Button("Clear Cache") {
                         Task { await model.cleanUp(.cachesOf(usage.app)) }
                     }
-                    .disabled(usage.caches == 0 || isOpen)
+                    .disabled(usage.caches == 0 || isOpen || model.isMeasuringStorage)
                 } footer: {
                     if isOpen {
                         Text("Close \(usage.app.name) to clear its cache.")
@@ -258,9 +262,11 @@ private struct StorageAppView: View {
             presenting: usage?.app
         ) { app in
             Button("Remove", role: .destructive) {
-                model.removeGuest(app)
                 dismiss()
-                Task { await model.measureStorage() }
+                Task {
+                    await model.removeGuest(app)
+                    await model.measureStorage()
+                }
             }
         } message: { _ in
             Text("Its data is deleted too.")

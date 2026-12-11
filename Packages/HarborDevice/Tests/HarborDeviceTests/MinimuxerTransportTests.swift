@@ -153,7 +153,7 @@ enum PairingFixture {
 
         #expect(fake.calls == [
             .bindConnectionConfig(mode: .localVPN),
-            .start(pairingFileIsXML: true, mountPath: directory.absoluteString, preferred: .rppairing),
+            .start(pairingFileIsXML: true, mountPath: directory.path, preferred: .rppairing),
         ])
     }
 
@@ -163,7 +163,7 @@ enum PairingFixture {
         try await transport(fake, iOS: (17, 2)).connect(using: PairingFixture.combined())
 
         #expect(fake.calls.last == .start(
-            pairingFileIsXML: true, mountPath: directory.absoluteString, preferred: .lockdown))
+            pairingFileIsXML: true, mountPath: directory.path, preferred: .lockdown))
     }
 
     @Test func installsByCopyingTheBundleThenAskingTheDeviceToInstallIt() async throws {

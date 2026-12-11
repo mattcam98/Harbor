@@ -11,6 +11,8 @@ import Testing
         ("2.0", "1.99.99"),
         ("1.0.1", "1.0b1"),
         ("1.2", "1.2b1"),
+        ("1.2", "1.2.0b1"),
+        ("1.2.0.1", "1.2"),
         ("1.2b2", "1.2b1"),
         ("455.0.0", "454.0.0 (123)"),
         ("2024.11.30", "2024.11.4"),
@@ -91,6 +93,15 @@ import Testing
         let read = Self.source(versions: [Self.version("1.0")])
         #expect(find(origin: Self.origin(read), in: [read]) == nil)
         #expect(find(Self.guest(version: "1.5"), origin: Self.origin(read), in: [read]) == nil)
+    }
+
+    /// The source writes the version it was added in differently from the
+    /// app's own Info.plist: that version isn't offered again.
+    @Test func theVersionItWasAddedInIsNotAnUpdate() {
+        let read = Self.source(versions: [Self.version("2.5.1")])
+        var origin = Self.origin(read)
+        origin.version = "2.5.1"
+        #expect(find(Self.guest(version: "2.5"), origin: origin, in: [read]) == nil)
     }
 
     @Test func neverAsksAnotherSourceWhenTheOriginIsKnown() {

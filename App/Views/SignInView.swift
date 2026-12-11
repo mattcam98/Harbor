@@ -7,6 +7,11 @@ struct SignInView: View {
     @State private var appleID = ""
     @State private var password = ""
     @State private var rememberPassword = false
+    @FocusState private var focus: Field?
+
+    private enum Field { case appleID, password }
+
+    private var canSignIn: Bool { !appleID.isEmpty && !password.isEmpty }
 
     var body: some View {
         NavigationStack {
@@ -17,8 +22,14 @@ struct SignInView: View {
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .focused($focus, equals: .appleID)
+                        .submitLabel(.next)
+                        .onSubmit { focus = .password }
                     SecureField("Password", text: $password)
                         .textContentType(.password)
+                        .focused($focus, equals: .password)
+                        .submitLabel(.go)
+                        .onSubmit { if canSignIn { signIn() } }
                 } footer: {
                     Text("Your password goes only to Apple. A free Apple ID works.")
                 }
@@ -36,18 +47,20 @@ struct SignInView: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Sign In") {
-                        let credentials = (appleID, password, rememberPassword)
-                        password = ""
-                        dismiss()
-                        Task {
-                            await model.signIn(
-                                appleID: credentials.0, password: credentials.1, rememberPassword: credentials.2)
-                        }
-                    }
-                    .disabled(appleID.isEmpty || password.isEmpty)
+                    Button("Sign In", action: signIn)
+                        .disabled(!canSignIn)
                 }
             }
+            .onAppear { focus = .appleID }
+        }
+    }
+
+    private func signIn() {
+        let credentials = (appleID, password, rememberPassword)
+        password = ""
+        dismiss()
+        Task {
+            await model.signIn(appleID: credentials.0, password: credentials.1, rememberPassword: credentials.2)
         }
     }
 }

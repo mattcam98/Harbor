@@ -125,7 +125,12 @@ public struct AccountService: Sendable {
     }
 
     /// Signs in again with the remembered password, keeping the same team.
-    /// Used when Apple rejects the stored session.
+    /// Used when Apple rejects the stored session (`isSessionRejected`).
+    ///
+    /// Throws `signInRequired` when there is no password to use, the team is
+    /// gone, Apple asks a two-factor question nobody answers, or the
+    /// password is no longer right (it is then forgotten): in each case the
+    /// user has to sign in.
     public func renewSession(verification: DeveloperPortal.VerificationHandler?) async throws -> SignedInAccount {
         guard
             let stored = try loadStored(),
@@ -134,16 +139,39 @@ public struct AccountService: Sendable {
             throw AccountError.signInRequired
         }
         let previousTeam = stored.team
-        return try await signIn(
-            appleID: stored.account.appleID,
-            password: Redacted(String(decoding: password.expose(), as: UTF8.self)),
-            rememberPassword: true,
-            verification: verification,
-            selectTeam: { teams in
-                teams.first { $0.identifier == previousTeam.identifier }
-            }
-        )
+        do {
+            return try await signIn(
+                appleID: stored.account.appleID,
+                password: Redacted(String(decoding: password.expose(), as: UTF8.self)),
+                rememberPassword: true,
+                verification: verification,
+                selectTeam: { teams in
+                    teams.first { $0.identifier == previousTeam.identifier }
+                }
+            )
+        } catch SigningError.cancelled, DeveloperPortalError.requiresTwoFactorAuthentication,
+                DeveloperPortalError.userCancelled {
+            throw AccountError.signInRequired
+        } catch DeveloperPortalError.incorrectCredentials, ServerError.underlyingError(code: -20101, _) {
+            // The password was changed. Not tried again, here or by renewal
+            // later: repeated wrong passwords can lock the Apple ID.
+            try secrets.delete(.applePassword)
+            throw AccountError.signInRequired
+        }
     }
+
+    /// Whether Apple refused the session rather than the request: the
+    /// developer portal's "session has expired" (result code 1100), or its
+    /// services' refusal of the credentials, which SideSign passes on as
+    /// Apple's message alone.
+    public static func isSessionRejected(_ error: any Error) -> Bool {
+        guard case ServerError.underlyingError(let code, let message) = error else { return false }
+        if code == sessionExpiredCode { return true }
+        let lowered = message.lowercased()
+        return lowered.contains("session has expired") || lowered.contains("credentials are missing or invalid")
+    }
+
+    static let sessionExpiredCode = 1100
 
     public func signOut() throws {
         try secrets.delete(.appleSessionToken)

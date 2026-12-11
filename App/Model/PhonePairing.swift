@@ -2,8 +2,6 @@ import Foundation
 import HarborCore
 import HarborDevice
 import Observation
-import UIKit
-@preconcurrency import UserNotifications
 
 /// Pairs this iPhone with Harbor itself, on iOS 27 and later, so no
 /// computer is needed for a pairing record.
@@ -48,7 +46,7 @@ final class PhonePairing {
 
     private let secrets: any SecretStore
     private let host: SelfPairingHost
-    private var backgroundTask = UIBackgroundTaskIdentifier.invalid
+    private let backgroundTime = BackgroundTime()
     private var pairing: Task<Void, Never>?
     /// Counts attempts, so anything a stopped one reports late is ignored.
     private var attempt = 0
@@ -75,8 +73,12 @@ final class PhonePairing {
             // The PIN is shown in a notification, since the user is in
             // Settings when it arrives.
             _ = await Notices.requestPermission()
-            keepRunningInBackground()
-            defer { if current == attempt { endBackgroundTime() } }
+            // Stopped while iOS asked.
+            guard current == attempt, !Task.isCancelled else { return }
+            // The PIN arrives while the user is in Settings, so Harbor has
+            // to keep running then: iOS gives it about half a minute.
+            backgroundTime.begin("Pairing")
+            defer { if current == attempt { backgroundTime.end() } }
             do {
                 let paired = try await host.pair(
                     onAdvertising: { _ in
@@ -125,20 +127,6 @@ final class PhonePairing {
         pairing = nil
         pin = nil
         Notices.remove(Self.pinNotification)
-        endBackgroundTime()
-    }
-
-    /// The PIN arrives while the user is in Settings, so Harbor has to keep
-    /// running then. A background task gives it about half a minute.
-    private func keepRunningInBackground() {
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Pairing") { [weak self] in
-            Task { @MainActor in self?.endBackgroundTime() }
-        }
-    }
-
-    private func endBackgroundTime() {
-        guard backgroundTask != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(backgroundTask)
-        backgroundTask = .invalid
+        backgroundTime.end()
     }
 }

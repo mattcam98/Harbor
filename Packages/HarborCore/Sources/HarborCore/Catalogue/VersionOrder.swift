@@ -25,10 +25,10 @@ public enum VersionOrder {
             case let (l?, r?):
                 let order = l.compare(r)
                 if order != .orderedSame { return order }
-            case let (l?, nil):
-                return remainderOrder(left[index...], l)
-            case let (nil, r?):
-                return remainderOrder(right[index...], r).flipped
+            case (_?, nil):
+                return remainderOrder(left[index...])
+            case (nil, _?):
+                return remainderOrder(right[index...]).flipped
             case (nil, nil):
                 return .orderedSame
             }
@@ -44,13 +44,20 @@ public enum VersionOrder {
 
     /// How a version compares with a shorter one that ran out where
     /// `remainder` starts.
-    private static func remainderOrder(_ remainder: ArraySlice<Token>, _ first: Token) -> ComparisonResult {
-        if case .letters = first { return .orderedAscending }
-        let anyNonZero = remainder.contains { token in
-            if case .number(let value) = token { return value != 0 }
+    ///
+    /// Zeros are skipped ("1.2.0" is 1.2); after them, letters mean a
+    /// pre-release of the shorter version ("1.2.0b1" is before 1.2) and a
+    /// number a later version.
+    private static func remainderOrder(_ remainder: ArraySlice<Token>) -> ComparisonResult {
+        let rest = remainder.drop { token in
+            if case .number(0) = token { return true }
             return false
         }
-        return anyNonZero ? .orderedDescending : .orderedSame
+        switch rest.first {
+        case nil: return .orderedSame
+        case .letters: return .orderedAscending
+        case .number: return .orderedDescending
+        }
     }
 
     enum Token: Equatable {

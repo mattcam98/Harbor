@@ -111,7 +111,9 @@ public struct GuestSigner: Sendable {
         var signed = 0
         for file in Self.machOFiles(in: bundleURL) {
             let signer = MachOSigner(
-                binaryData: try Data(contentsOf: file),
+                // Mapped, not read: executables run to hundreds of
+                // megabytes, and the signed copy goes to a new file.
+                binaryData: try Data(contentsOf: file, options: .alwaysMapped),
                 bundleIdentifier: hostBundleIdentifier,
                 teamIdentifier: teamIdentifier,
                 entitlementsXML: nil,

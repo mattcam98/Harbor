@@ -37,7 +37,9 @@ public enum TwoFactor {
     }
 
     private static func response(_ code: String?) -> TwoFactorResponse {
-        let digits = (code ?? "").filter(\.isNumber)
+        // As ASCII digits, whatever digits the keyboard typed; anything
+        // else, such as "½", is dropped.
+        let digits = (code ?? "").compactMap(\.wholeNumberValue).filter { (0...9).contains($0) }.map(String.init).joined()
         return digits.isEmpty ? .cancel : .verificationCode(digits)
     }
 }

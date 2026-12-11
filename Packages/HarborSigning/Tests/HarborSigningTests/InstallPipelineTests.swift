@@ -151,8 +151,11 @@ final class FakeTransport: DeviceTransport, @unchecked Sendable {
             ],
             expiry: Date(timeIntervalSince1970: 7 * 24 * 3600),
             installedAt: Self.now,
-            unavailableCapabilities: []
+            unavailableCapabilities: [],
+            // The certificate made for it, which renewals check is still there.
+            signingCertificateSerial: try identities.load()?.certificate.serialNumber
         ))
+        #expect(installed.signingCertificateSerial != nil)
         #expect(workDirectoryIsEmpty())
     }
 
@@ -329,6 +332,22 @@ final class FakeTransport: DeviceTransport, @unchecked Sendable {
         }
         #expect(transport.calls.isEmpty)
         #expect(portal.calls == [.fetchCertificates])
+    }
+
+    /// Harbor has a newer certificate, still on the team, but the app was
+    /// signed with one that has since been revoked: it can't be renewed.
+    @Test func refreshChecksTheCertificateTheAppWasSignedWith() async throws {
+        try identities.save(Fixture.iPhoneDeveloper.keyStore)
+        let portal = FakePortal(certificates: [Fixture.iPhoneDeveloper.certificate])
+        let transport = FakeTransport()
+        var app = Self.installed
+        app.signingCertificateSerial = Fixture.iOSDevelopment.certificate.serialNumber
+
+        await #expect(throws: InstallError.reinstallRequired) {
+            try await pipeline(portal, transport, signer: makeSigner()).refresh(
+                app, account: account, deviceType: .iPhone, now: Self.now)
+        }
+        #expect(transport.calls.isEmpty)
     }
 }
 

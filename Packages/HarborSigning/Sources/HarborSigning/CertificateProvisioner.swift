@@ -84,7 +84,12 @@ public struct CertificateProvisioner: Sendable {
     }
 
     static func sameSerial(_ lhs: X509Certificate, _ rhs: X509Certificate) -> Bool {
-        lhs.serialNumber.caseInsensitiveCompare(rhs.serialNumber) == .orderedSame
+        sameSerial(lhs.serialNumber, rhs.serialNumber)
+    }
+
+    /// Apple and the certificate itself write serials in different cases.
+    static func sameSerial(_ lhs: String, _ rhs: String) -> Bool {
+        lhs.caseInsensitiveCompare(rhs) == .orderedSame
     }
 
     /// Certificates Harbor may offer to revoke. Same rule as SideStore:

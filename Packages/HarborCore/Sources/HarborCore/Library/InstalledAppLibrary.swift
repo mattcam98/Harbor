@@ -19,6 +19,11 @@ public struct InstalledApp: Codable, Equatable, Identifiable, Sendable {
     /// Entitlement keys the app asks for that the signing team could not be
     /// granted. `nil` in records written before this was tracked.
     public var unavailableCapabilities: [String]?
+    /// The serial number of the certificate it was signed with. Renewing
+    /// is pointless once that certificate is gone: new profiles don't make
+    /// an app launch whose signature iOS no longer trusts. `nil` in records
+    /// written before this was tracked, and for Harbor itself.
+    public var signingCertificateSerial: String?
 
     public struct Target: Codable, Equatable, Sendable {
         public var bundleIdentifier: String
@@ -39,7 +44,8 @@ public struct InstalledApp: Codable, Equatable, Identifiable, Sendable {
         expiry: Date,
         installedAt: Date,
         isHost: Bool = false,
-        unavailableCapabilities: [String]? = nil
+        unavailableCapabilities: [String]? = nil,
+        signingCertificateSerial: String? = nil
     ) {
         self.id = id
         self.installedBundleIdentifier = installedBundleIdentifier
@@ -50,6 +56,7 @@ public struct InstalledApp: Codable, Equatable, Identifiable, Sendable {
         self.installedAt = installedAt
         self.isHost = isHost
         self.unavailableCapabilities = unavailableCapabilities
+        self.signingCertificateSerial = signingCertificateSerial
     }
 
     /// The view of this app the refresh planner works with.

@@ -164,16 +164,6 @@ import Testing
     }
 }
 
-@Suite struct DeviceIssueTests {
-    @Test func everyIssueHasOneNextStep() {
-        #expect(DeviceIssue.vpnOff.recovery == .turnOnVPN)
-        #expect(DeviceIssue.pairingMissing.recovery == .importPairingFile)
-        #expect(DeviceIssue.pairingRejected("x").recovery == .replacePairingFile)
-        #expect(DeviceIssue.deviceUnreachable("x").recovery == .retry)
-        #expect(DeviceIssue.failed("x").recovery == .retry)
-    }
-}
-
 @Suite struct PairingInboxTests {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("harbor-inbox-\(UUID().uuidString)", isDirectory: true)

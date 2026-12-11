@@ -19,7 +19,8 @@ public struct SignedApp: Equatable, Sendable {
 public struct RefreshPolicy: Equatable, Sendable {
     /// How long before expiry an app becomes due.
     public var leadTime: TimeInterval
-    /// Reminders, as time before expiry.
+    /// Reminders, as time before expiry. Harbor's own are scheduled by the
+    /// app (`ExpiryReminder`), as notifications iOS delivers by itself.
     public var reminderOffsets: [TimeInterval]
 
     public init(leadTime: TimeInterval, reminderOffsets: [TimeInterval]) {
@@ -35,14 +36,6 @@ public struct RefreshPolicy: Equatable, Sendable {
     )
 }
 
-public struct ExpiryReminder: Equatable, Sendable {
-    /// Stable, so rescheduling replaces the earlier reminder instead of adding one.
-    public var identifier: String
-    public var bundleIdentifier: String
-    public var fireDate: Date
-    public var timeBeforeExpiry: TimeInterval
-}
-
 public struct RefreshPlan: Equatable, Sendable {
     /// Apps to refresh now, in the order to do it.
     public var due: [SignedApp]
@@ -51,8 +44,6 @@ public struct RefreshPlan: Equatable, Sendable {
     /// The earliest moment another app becomes due; `nil` when none will.
     /// This is what to ask iOS for as the next background run.
     public var nextCheck: Date?
-    /// Reminders to schedule. They fire whether or not Harbor runs again.
-    public var reminders: [ExpiryReminder]
 }
 
 /// Decides what to refresh and when. Pure: the same inputs give the same plan.
@@ -79,25 +70,6 @@ public struct RefreshPlanner: Sendable {
             .map { $0.expiry.addingTimeInterval(-policy.leadTime) }
             .min()
 
-        let reminders = apps
-            .flatMap { app in
-                policy.reminderOffsets.map { offset in
-                    ExpiryReminder(
-                        identifier: "expiry.\(app.bundleIdentifier).\(Int(offset))",
-                        bundleIdentifier: app.bundleIdentifier,
-                        fireDate: app.expiry.addingTimeInterval(-offset),
-                        timeBeforeExpiry: offset
-                    )
-                }
-            }
-            .filter { $0.fireDate > now }
-            .sorted { ($0.fireDate, $0.identifier) < ($1.fireDate, $1.identifier) }
-
-        return RefreshPlan(
-            due: due,
-            expired: due.filter { $0.expiry <= now },
-            nextCheck: nextCheck,
-            reminders: reminders
-        )
+        return RefreshPlan(due: due, expired: due.filter { $0.expiry <= now }, nextCheck: nextCheck)
     }
 }

@@ -75,9 +75,12 @@ extension AccountLimits {
             return .allowed(newAppIDs: needed, appIDsRemainingAfter: available - needed)
         }
 
-        // Enough slots open once the `shortfall` soonest-expiring App IDs lapse.
+        // Enough slots open once the `shortfall` soonest-expiring App IDs
+        // lapse. Not this app's own: when one of those lapses it has to be
+        // registered again, so it frees nothing.
         let shortfall = needed - available
-        let expiries = live.compactMap(\.expiry).sorted()
+        let requested = Set(request.bundleIdentifiers)
+        let expiries = live.filter { !requested.contains($0.bundleIdentifier) }.compactMap(\.expiry).sorted()
         let nextSlot = expiries.count >= shortfall ? expiries[shortfall - 1] : nil
         return .blockedByAppIDLimit(needed: needed, available: available, nextSlot: nextSlot)
     }

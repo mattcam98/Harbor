@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Pairs this iPhone with Harbor, with no computer (iOS 27 and later).
 struct PairingView: View {
-    @Bindable var model: AppModel
+    let model: AppModel
     @State private var confirmingReplace = false
 
     private var pairing: PhonePairing { model.phonePairing }

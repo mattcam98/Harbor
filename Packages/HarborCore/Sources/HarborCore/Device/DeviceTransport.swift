@@ -27,22 +27,3 @@ public enum DeviceIssue: Error, Equatable, Sendable {
     case failed(String)
 }
 
-/// The single next step that fixes a `DeviceIssue`.
-public enum RecoveryAction: Equatable, Sendable {
-    case turnOnVPN
-    case importPairingFile
-    /// The current pairing no longer works; a new one has to be made on a computer.
-    case replacePairingFile
-    case retry
-}
-
-extension DeviceIssue {
-    public var recovery: RecoveryAction {
-        switch self {
-        case .vpnOff: .turnOnVPN
-        case .pairingMissing: .importPairingFile
-        case .pairingRejected: .replacePairingFile
-        case .deviceUnreachable, .failed: .retry
-        }
-    }
-}

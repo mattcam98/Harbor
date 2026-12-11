@@ -1,6 +1,8 @@
 import BackgroundTasks
 import Foundation
 import HarborCore
+import os
+import UIKit
 
 /// Work iOS may give Harbor time for while it isn't open (section 5 of
 /// docs/ARCHITECTURE.md). iOS decides whether and when; nothing relies on
@@ -61,17 +63,51 @@ enum BackgroundWork {
         }
     }
 
+    /// Runs `work` and tells iOS when it is done. When iOS says the time is
+    /// up, the task is completed then and there, whatever the work is
+    /// still waiting for: iOS stops an app that keeps one past its time.
     private nonisolated static func run(_ task: BGTask, _ work: @escaping @MainActor (AppModel) async -> Void) {
         nonisolated(unsafe) let task = task
+        let completed = OSAllocatedUnfairLock(initialState: false)
+        let complete: @Sendable (Bool) -> Void = { success in
+            guard completed.withLock({ done in defer { done = true }; return !done }) else { return }
+            task.setTaskCompleted(success: success)
+        }
         let running = Task { @MainActor in
             guard case .ready(let model) = Launch.shared.state else {
-                task.setTaskCompleted(success: false)
+                complete(false)
                 return
             }
             await model.start()
             await work(model)
-            task.setTaskCompleted(success: !Task.isCancelled)
+            complete(!Task.isCancelled)
         }
-        task.expirationHandler = { running.cancel() }
+        task.expirationHandler = {
+            running.cancel()
+            complete(false)
+        }
+    }
+}
+
+/// Time iOS gives Harbor to finish something after it leaves the screen.
+///
+/// Ended by `end()`, or as soon as iOS says the time is up: a process that
+/// holds it past then is stopped.
+@MainActor
+final class BackgroundTime {
+    private var identifier = UIBackgroundTaskIdentifier.invalid
+
+    func begin(_ name: String) {
+        end()
+        identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            // Called on the main thread, and must end the task before it returns.
+            MainActor.assumeIsolated { self?.end() }
+        }
+    }
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
     }
 }

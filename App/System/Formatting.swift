@@ -3,10 +3,8 @@ import Foundation
 /// Dates as Harbor shows them: always in the iPhone's own time zone and
 /// region, which these formats follow even when either changes.
 extension Date {
-    /// "Mon 26 Oct at 14:00", or "Today at 14:00".
-    var dayAndTime: String { dayAndTime(relativeTo: Date()) }
-
-    /// As `dayAndTime`, with "Today" and "Tomorrow" counted from `now`. Views
+    /// "Mon 26 Oct at 14:00", or "Today at 14:00", with "Today" and
+    /// "Tomorrow" counted from `now`. Views
     /// pass `AppModel.clock`, so they redraw when the day or time zone
     /// changes. `midSentence` gives "today at 14:00" for use inside a
     /// sentence.

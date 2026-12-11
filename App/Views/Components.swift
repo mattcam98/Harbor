@@ -3,6 +3,15 @@ import HarborSigning
 import SafariServices
 import SwiftUI
 
+extension Optional {
+    /// Whether there is a value; set to `false`, it is cleared. Bound as
+    /// `$item.isPresent` for alerts and dialogs that present an optional.
+    var isPresent: Bool {
+        get { self != nil }
+        set { if !newValue { self = nil } }
+    }
+}
+
 /// What Harbor is doing right now, with Cancel for downloads.
 struct ActivityBanner: View {
     let model: AppModel
@@ -120,17 +129,6 @@ struct StepRow: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 2)
-    }
-}
-
-extension IdentitySummary {
-    /// "Apple Development: … · expires 26 Oct 2026".
-    var caption: String {
-        var parts = [name]
-        if let expires {
-            parts.append("Expires \(expires.day)")
-        }
-        return parts.joined(separator: " · ")
     }
 }
 

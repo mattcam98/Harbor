@@ -58,8 +58,13 @@ public struct ArtifactDownloader: Sendable {
         }
         let destination = FileManager.default.temporaryDirectory
             .appendingPathComponent("harbor-download-\(UUID().uuidString)")
+        // Cancelled already: no transfer is begun whose end could arrive
+        // before anything waits for it.
+        try Task.checkCancellation()
         let transfer = Transfer(destination: destination, limit: limit, progress: progress)
         let session = URLSession(configuration: configuration(), delegate: transfer, delegateQueue: nil)
+        // A session holds on to its delegate until it is invalidated.
+        defer { session.finishTasksAndInvalidate() }
         let task = session.downloadTask(with: URLRequest(url: url))
 
         return try await withTaskCancellationHandler {
@@ -86,8 +91,11 @@ private final class Transfer: NSObject, URLSessionDownloadDelegate, @unchecked S
 
     private let lock = NSLock()
     private var continuation: CheckedContinuation<URL, any Error>?
+    /// How it ended, when that was before anything waited for it: a task
+    /// cancelled as it was created ends without ever starting.
+    private var outcome: Result<URL, any Error>?
     /// The first thing that went wrong. It outranks the cancellation it causes.
-    private var failure: DownloadError?
+    private var failure: (any Error)?
     private var saved = false
     private var lastReport = Date.distantPast
 
@@ -98,10 +106,14 @@ private final class Transfer: NSObject, URLSessionDownloadDelegate, @unchecked S
     }
 
     func begin(_ continuation: CheckedContinuation<URL, any Error>) {
-        lock.withLock { self.continuation = continuation }
+        let ended = lock.withLock {
+            if outcome == nil { self.continuation = continuation }
+            return outcome
+        }
+        if let ended { continuation.resume(with: ended) }
     }
 
-    private func fail(_ error: DownloadError) {
+    private func fail(_ error: any Error) {
         lock.withLock { if failure == nil { failure = error } }
     }
 
@@ -113,7 +125,7 @@ private final class Transfer: NSObject, URLSessionDownloadDelegate, @unchecked S
         completionHandler: @escaping @Sendable (URLRequest?) -> Void
     ) {
         guard ArtifactDownloader.isSecure(request.url) else {
-            fail(.notSecure(request.url?.host ?? request.url?.absoluteString ?? ""))
+            fail(DownloadError.notSecure(request.url?.host ?? request.url?.absoluteString ?? ""))
             completionHandler(nil)
             task.cancel()
             return
@@ -130,7 +142,7 @@ private final class Transfer: NSObject, URLSessionDownloadDelegate, @unchecked S
     ) {
         let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : nil
         if totalBytesWritten > limit || (expected ?? 0) > limit {
-            fail(.tooLarge(limit: limit))
+            fail(DownloadError.tooLarge(limit: limit))
             downloadTask.cancel()
             return
         }
@@ -153,16 +165,16 @@ private final class Transfer: NSObject, URLSessionDownloadDelegate, @unchecked S
         // The file at `location` is gone when this returns, so it is judged
         // and moved here.
         guard let response = downloadTask.response as? HTTPURLResponse else {
-            fail(.status(0))
+            fail(DownloadError.status(0))
             return
         }
         guard (200..<300).contains(response.statusCode) else {
-            fail(.status(response.statusCode))
+            fail(DownloadError.status(response.statusCode))
             return
         }
         let size = (try? FileManager.default.attributesOfItem(atPath: location.path)[.size] as? NSNumber)?.int64Value
         guard let size, size <= limit else {
-            fail(.tooLarge(limit: limit))
+            fail(DownloadError.tooLarge(limit: limit))
             return
         }
         do {
@@ -170,32 +182,37 @@ private final class Transfer: NSObject, URLSessionDownloadDelegate, @unchecked S
             lock.withLock { saved = true }
             progress(size, size)
         } catch {
-            fail(.status(0))
+            // Harbor's side, such as a full disk: not the server's.
+            fail(error)
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
         session.finishTasksAndInvalidate()
 
-        let (continuation, failure, saved) = lock.withLock {
-            let state = (self.continuation, self.failure, self.saved)
-            self.continuation = nil
-            return state
-        }
-        guard let continuation else { return }
-
+        let (failure, saved) = lock.withLock { (self.failure, self.saved) }
+        let outcome: Result<URL, any Error>
         if let failure {
-            try? FileManager.default.removeItem(at: destination)
-            continuation.resume(throwing: failure)
+            outcome = .failure(failure)
         } else if let error {
-            try? FileManager.default.removeItem(at: destination)
             let cancelled = (error as? URLError)?.code == .cancelled
-            continuation.resume(throwing: cancelled ? CancellationError() : error)
+            outcome = .failure(cancelled ? CancellationError() : error)
         } else if saved {
-            continuation.resume(returning: destination)
+            outcome = .success(destination)
         } else {
-            continuation.resume(throwing: DownloadError.status(0))
+            outcome = .failure(DownloadError.status(0))
         }
+        if case .failure = outcome {
+            try? FileManager.default.removeItem(at: destination)
+        }
+
+        let continuation = lock.withLock {
+            let waiting = self.continuation
+            self.continuation = nil
+            if waiting == nil { self.outcome = outcome }
+            return waiting
+        }
+        continuation?.resume(with: outcome)
     }
 }
 #endif

@@ -34,8 +34,10 @@ public struct SigningIdentityStore: Sendable {
     }
 
     public func save(_ identity: KeyStore) throws {
-        // Key first: a certificate without its key is useless, and `load`
-        // reports that as "no identity".
+        // The old certificate goes first, then the new key, then the new
+        // certificate: a save cut short leaves no identity, which `load`
+        // reports as such, never a new key beside the old certificate.
+        try secrets.delete(.signingCertificate)
         try secrets.write(Redacted(identity.privateKey), for: .signingPrivateKey)
         try secrets.write(Redacted(identity.certificate.rawDER), for: .signingCertificate)
     }
